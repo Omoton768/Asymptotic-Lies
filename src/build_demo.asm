@@ -26,7 +26,9 @@
 .macro TRACE_PATH
 .end_macro
 
-# Pause the frame loop. %ms: immediate number of milliseconds.
+# Pause for %ms milliseconds (immediate). Not used by the demo's frame loop:
+# MARS holds its memory lock for the whole sleep, which can deadlock the
+# keyboard tool when keys are typed fast (see demo_wait in demo.asm).
 .macro SLEEP (%ms)
 	li	$v0, 32
 	li	$a0, %ms

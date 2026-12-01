@@ -51,6 +51,11 @@
 .eqv COL_GOAL		0x00E94E5C
 .eqv COL_CURSOR		0x00FF4FD8
 .eqv COL_MYWALL		0x00A8432F		# walls the player added in a game round (brick red)
+.eqv COL_PANEL		0x00181F2E		# side panel background
+.eqv COL_TEXT		0x00DFE6F3		# panel text
+.eqv COL_DIM		0x008C98B2		# panel labels
+.eqv COL_ACCENT		0x00F5C542		# names and scores
+.eqv COL_GOOD		0x003FC960		# "ON"
 
 # ---- demo actions: in_dispatch returns one, demo.asm carries it out ---------
 .eqv ACT_NONE		0
