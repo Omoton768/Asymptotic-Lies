@@ -24,6 +24,7 @@ gm_left:	.word 0		# walls the player can still place
 gm_base:	.word 0		# baseline: cells expanded on the original maze
 gm_last:	.word -1	# last run's score; -1 = no run yet, -2 = goal blocked
 gm_best:	.word 0		# best score this round
+gm_high:	.word 0		# high score: best of every round since the program started
 gm_orig:	.space 4104	# the maze as the round started (terrain, start, goal)
 	.text
 
@@ -109,7 +110,12 @@ gm_finished:
 	lw	$t3, gm_best
 	slt	$t4, $t3, $t2
 	beqz	$t4, gm_f_show
-	sw	$t2, gm_best		# new best: write it down
+	sw	$t2, gm_best		# new best for this round: write it down
+	lw	$t6, gm_high
+	slt	$t7, $t6, $t2
+	beqz	$t7, gm_f_log
+	sw	$t2, gm_high		# and maybe a new high score
+gm_f_log:
 	li	$a0, GAME_WALLS
 	lw	$t5, gm_left
 	subu	$a0, $a0, $t5		# walls used

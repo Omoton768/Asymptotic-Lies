@@ -14,14 +14,24 @@ The behavior of each search (neighbor order, when a cell counts as visited, tie-
 ## Running the demo
 
 1. Get [MARS 4.5](https://github.com/dpetersanderson/MARS/releases) and put `Mars4_5.jar` in the repo root (it's in `.gitignore`).
-2. Launch it from the repo root (`java -jar Mars4_5.jar`) so file paths resolve.
+2. Launch it from the repo root (`java -jar Mars4_5.jar`). The demo runs from anywhere, but `S`, `W` and the CUSTOM layout use files relative to the folder MARS starts in.
 3. In Settings, make sure **Assemble all files in directory** is off. Otherwise every `.asm` in `src/` gets assembled together and the labels collide.
 4. Open `src/demo.asm`.
 5. Tools → Bitmap Display → Connect to MIPS. Leave the default settings (1×1 units, 512×256, base 0x10010000).
-6. Tools → Keyboard and Display MMIO Simulator. Make the window bigger first (the stats panel needs about 88 × 11 characters), then Connect to MIPS and click its lower (keyboard) box to type.
+6. Tools → Keyboard and Display MMIO Simulator → Connect to MIPS. Only its lower (keyboard) box is used: click it, then type.
 7. Set the Run speed slider to max, then Assemble and Run. (Below max, MARS runs about 30 instructions a second, and drawing the starting maze alone would take hours.)
 
-Open only the entry file (`demo.asm`, `measure.asm` or `trace.asm`). Its `.include` lines pull in the rest; assembling a module like `search.asm` on its own fails with undefined labels. The demo redraws only cells whose color changed (every pixel store makes the Bitmap Display repaint, and full redraws can bog MARS down), so if you press Reset on the Bitmap Display mid-run, Assemble and Run again to repaint everything.
+Open only the entry file (`demo.asm`, `measure.asm` or `trace.asm`). Its `.include` lines pull in the rest; assembling a module like `search.asm` on its own fails with undefined labels. The demo redraws only what changed (every pixel store makes the Bitmap Display repaint), so if you press Reset on the Bitmap Display mid-run, Assemble and Run again to repaint everything.
+
+**The screen.** The left half is the maze. The right half is a side panel, drawn in pixel text by `stats.asm`:
+
+- **Top:** algorithm, layout (`*` once you've edited it), mode (EXPLORE / EDIT / GAME), status, cells expanded, frontier size, peak frontier, path steps and cost, speed, move set and the edit cursor.
+- **Game rows:** whether a round is on, your high score, and during a round your score, the baseline, walls left and walls placed.
+- **Controls:** the key list. It switches to the game's keys during a round.
+- **Bottom left:** a mini map of the pinned run (key `v`).
+- **Bottom right:** what's pinned, and a color legend.
+
+The MMIO window is only for typing; nothing is printed there (MARS's MMIO text box can stall or hang MARS when a program prints a lot).
 
 | Key | Action |
 |-----|--------|
@@ -30,22 +40,22 @@ Open only the entry file (`demo.asm`, `measure.asm` or `trace.asm`). Its `.inclu
 | `n` / `r` | one step / reset the search |
 | `+` / `-` | more / fewer steps per frame (1 to 64) |
 | `t` | toggle moves: 4-way or right+down only |
-| `v` | pin this run to the right half of the display, to compare with the next one |
+| `l` or `L` | next layout: PERFECT, LOOPS, EMPTY, OPEN, WEIGHTED, ZERO-ONE, DP (built into the program, so no files needed), then CUSTOM (`src/mazes/custom.bin`, skipped if it isn't there) |
+| `v` | pin this run to the mini map, to compare with the next one |
 | `c` / `g` / `m` | clear walls and weights / random weights / random maze |
-| `L` / `S` | load the next file in `src/mazes/` / save to `src/mazes/custom.bin` |
-| `W` | append this run to `results.csv` |
+| `S` / `W` | save the maze to `src/mazes/custom.bin` / append this run to `results.csv` |
 | `h` | start / end a stump-the-search round (below) |
 | `e` | edit mode: `w a s d` move the cursor, `x` wall, `0`–`9` cost, `b` start, `g` goal, `e` to leave |
 | `p` / `o` (edit mode) | paint brush: walls / open cells. Every cell the cursor moves onto gets painted until you press the key again; a digit switches the brush to that cost |
 | `q` | quit |
 
-Colors follow the reference: green start, red goal, teal frontier, indigo expanded, gold path, near-black wall. Heavier terrain is tinted brown; cost-0 cells are pale blue.
+Colors follow the reference: green start, red goal, teal frontier, indigo expanded, gold path, near-black wall. Heavier terrain is tinted brown; cost-0 cells are pale blue; walls you add in a game are brick red.
 
-**Compare view.** The left half of the display is the live run. Press `v` and the current run is copied to the right half, with its numbers in the right column of the stats panel; then pick another algorithm (or `t` for right/down moves) and run it on the left. Example: `3` `space`, wait, `v`, `4` `space` puts Dijkstra's full disc next to A*'s narrow cone on the same maze. Changing the maze (editing, `c`, `g`, `m`, `L`) clears the pinned run, since it no longer matches.
+**Compare view.** Press `v` and the current run is copied to the mini map with its name and cells expanded; then pick another algorithm (or `t` for right/down moves) and run it on the left. Example: `3` `space`, wait, `v`, `4` `space` puts Dijkstra's full disc next to A*'s narrow cone on the same maze. Changing the maze (editing, `c`, `g`, `m`, `l`) clears the pinned run, since it no longer matches.
 
-**Stump the search (a game).** Pick an algorithm and a maze, then press `h`. The algorithm solves the maze as it is; that baseline run is pinned to the right half. You then get 30 walls: move the cursor with `w a s d` and press `x` to add a wall (or take one of yours back). Press `space` to run on your maze. Your score is the number of cells the search has to expand, shown against the baseline on row 6 of the stats panel, along with how many walls you've placed (the ones you can take back, drawn brick red) and how many you have left. Every new best goes to `scores.csv`. The goal must stay reachable; a run that finds no path scores nothing. Original walls, the start and the goal can't be touched. Press `h` again to end the round and get the original maze back.
+**Stump the search (a game).** Pick an algorithm and a layout, then press `h`. The algorithm first solves the maze as it is; that baseline run is animated, then pinned to the mini map, and the round starts. You get 30 walls: move the cursor with `w a s d` and press `x` to add a wall, or `x` on one of your red walls to take it back. Press `space` to run on your maze. Your score is the number of cells the search has to expand; the panel shows it next to the baseline, the walls you have left and placed, and your high score (best of every round since you started the program). Each new best is also logged to `scores.csv`. The goal must stay reachable: a run that finds no path scores nothing (BLOCKED). Original walls, the start and the goal can't be touched. `l` starts a new round on the next layout; `h` ends the round and puts the original maze back.
 
-It's a game about worst-case inputs: Greedy (`5`) and A* (`4`) are fast only on friendly mazes, and a few well-placed walls can triple their work, while BFS and Dijkstra already expand nearly everything reachable whatever you build. Good boards to try are `empty` with Greedy, and `loops` or `open` with A*.
+It's a game about worst-case inputs: Greedy (`5`) and A* (`4`) are fast only on friendly mazes, and a few well-placed walls can triple their work, while BFS and Dijkstra already expand nearly everything reachable whatever you build. Good boards to try are EMPTY with Greedy, and LOOPS or OPEN with A*.
 
 MARS gives programs no mouse input (the Bitmap Display only shows pixels), so cells are edited with the keyboard cursor; the paint brush makes drawing walls nearly as quick as dragging.
 
@@ -102,7 +112,9 @@ To regenerate the mazes, run `python3 tools/gen_maze.py`. The seeds are fixed, s
 
 These knobs reproduce the reference exactly. With step cost 1 and a FIFO queue, a cell is never improved after it is first seen, which is BFS's "mark visited when pushed". With step cost 0, a cell's parent is set only the first time it is seen, and re-pushing makes the newest sighting pop first. That is the reference DFS's "mark visited when popped" (with duplicates on the stack). Heap keys are `(priority << 12) | push number`, so ties come out first-in-first-out, the same order as Python's `heapq` on `(priority, counter, cell)`. The frontier is reached through `jalr`, so every algorithm pays the same dispatch cost.
 
-**Builds.** `demo.asm` (animated), `measure.asm` (counts only) and `trace.asm` (prints every expansion for the harness) share all the code. They differ only in the macro file they include: `DRAW_STATE`, `TRACE_EXPAND`, `TRACE_PATH` and `SLEEP` have real bodies in one build and empty bodies (zero instructions) in the others. Every build puts `imageBuffer` first and includes the same maze and `data.asm` next, so the arrays sit at the same addresses everywhere. The queue, stack, heap and deque all share one buffer, `fr_buf`, so each algorithm's frontier also lives at the same address.
+**Builds.** `demo.asm` (animated), `measure.asm` (counts only) and `trace.asm` (prints every expansion for the harness) share all the code. They differ only in the macro file they include: `DRAW_STATE`, `TRACE_EXPAND`, `TRACE_PATH` and `SLEEP` have real bodies in one build and empty bodies (zero instructions) in the others. (The demo's frame loop doesn't use `SLEEP`, though. See "Keyboard input" below.) Every build puts `imageBuffer` first and includes the same maze and `data.asm` next, so the arrays sit at the same addresses everywhere. The queue, stack, heap and deque all share one buffer, `fr_buf`, so each algorithm's frontier also lives at the same address.
+
+**Keyboard input.** MARS 4.5's keyboard tool can deadlock when keys come in quickly. Typing a key makes the tool lock itself and then wait for MARS's memory lock. Reading the receiver data register (`0xffff0004`) makes the simulator hold the memory lock and then wait for the tool's lock. Syscall 32 (sleep) holds the memory lock for the whole sleep. So a key typed during a sleep, while an earlier key was still unread, froze MARS for good. The demo avoids this in two ways. First, it waits out each frame with a clock loop (`demo_wait`, syscall 30) instead of syscall 32. Second, it moves each key out of the receiver into a small queue (`in_pump`, `in_kq`) as soon as the key arrives, and then handles every queued key before the next search step.
 
 **Mazes** (`src/mazes/`, each as an `.asm` include and a `.bin` for runtime loading): `perfect` (one path), `loops`, `empty`, `open` (random walls), `weighted` (costs 1–9), `zero_one` (costs 0/1, for 0-1 BFS) and `dp` (no walls, costs 1–9, for the DP sweep). On `perfect` and `loops`, walls block every right/down-only route, so the DP sweep and right/down Dijkstra correctly report no path there.
 
@@ -121,10 +133,10 @@ src/
   queue.asm stack.asm heap.asm deque.asm   frontiers
   dp.asm              right/down DP sweep
   render.asm          draw_cell and friends
-  input.asm stats.asm mazegen.asm          demo-only keyboard, text panel, maze editing
+  input.asm stats.asm mazegen.asm          demo-only keyboard, side panel (pixel text), maze editing
   game.asm            demo-only stump-the-search rules and scores
   fileio.asm          load/save .bin mazes, results.csv
-  mazes/              generated mazes
+  mazes/              generated mazes (bank.asm: all of them, built into the demo)
   tests/t_corners.asm draw_cell smoke test
 harness/  compare.py (diff MARS against the reference, --measure), ref_search.py (Python reference)
 tools/    gen_maze.py

@@ -17,7 +17,8 @@
 #   n step   r reset   + / - speed   t toggle 4-way / right+down moves
 #   c clear walls+weights   g random weights   m random maze   e edit mode
 #   v pin this run to the right half (compare view)
-#   L load next maze file   S save src/mazes/custom.bin   W append to results.csv
+#   l or L next layout (built in; the last one is custom.bin if it exists)
+#   S save src/mazes/custom.bin   W append to results.csv
 #   h start / end a stump-the-search round (see game.asm)   q quit
 # Edit mode (e to enter/leave): w a s d move the cursor, x toggle wall,
 #   0-9 set the cell's cost, b put the start here, g put the goal here.
@@ -26,7 +27,8 @@
 #   a digit switches the brush to that cost.
 #   Keys edit mode doesn't use fall through to the normal ones.
 # During a game round only these work: w a s d move, x add or take back a
-# wall, space run, n step, r reset, + / - speed, h end the round, q quit.
+# wall, space run, n step, r reset, + / - speed, l next layout (new round),
+# h end the round, q quit.
 #
 # in_dispatch only decides WHAT should happen and returns an ACT_* code;
 # demo.asm's main owns the run state and carries it out. Edits to the maze
@@ -36,19 +38,56 @@
 in_edit:	.word 0		# 1 = edit mode is on
 in_cursor:	.word 33	# cell under the edit cursor (row 1, col 1)
 in_brush:	.word -2	# paint brush: -2 off, -1 wall, 0..9 cost
+in_kq_head:	.word 0		# typed keys waiting to be handled: a 16-byte ring
+in_kq_tail:	.word 0
+in_kq:		.space 16
 	.text
 
-# in_poll() -> v0 = typed character, or -1 if no key is waiting. Leaf.
-in_poll:
+# Why keys go through a queue: MARS 4.5's keyboard tool can deadlock. When a
+# key is typed, the tool (on the GUI thread) locks itself and then waits for
+# MARS's memory lock; when the program reads the receiver data register, the
+# simulator holds the memory lock and then waits for the tool's lock. If a key
+# is typed while an earlier one is still unread, those two can wait on each
+# other forever and MARS freezes. So: never hold the memory lock for long (the
+# demo waits with a clock loop instead of syscall 32, which holds it for the
+# whole sleep), and pull each key out the moment it arrives (in_pump runs
+# constantly while the demo waits), keeping it in in_kq until main wants it.
+
+# in_pump(): if a key is waiting in the MMIO receiver, move it into in_kq.
+# Leaf. Clobbers $t0-$t5.
+in_pump:
 	lui	$t0, MMIO_HI
-	lw	$t1, 0($t0)		# receiver control
+	lw	$t1, 0($t0)		# receiver control: ready bit
 	andi	$t1, $t1, 1
-	beqz	$t1, in_none
-	lw	$v0, 4($t0)		# receiver data; reading clears the ready bit
-	andi	$v0, $v0, 0xFF
+	beqz	$t1, in_pump_done
+	lw	$t2, 4($t0)		# receiver data; reading clears the ready bit
+	andi	$t2, $t2, 0xFF
+	lw	$t3, in_kq_tail
+	addiu	$t4, $t3, 1
+	andi	$t4, $t4, 15
+	lw	$t5, in_kq_head
+	beq	$t4, $t5, in_pump_done	# queue full: drop the key
+	sb	$t2, in_kq($t3)
+	sw	$t4, in_kq_tail
+in_pump_done:
 	jr	$ra
-in_none:
+
+# in_poll() -> v0 = next typed character, or -1 if none is waiting.
+in_poll:
+	addiu	$sp, $sp, -4
+	sw	$ra, 0($sp)
+	jal	in_pump
+	lw	$t0, in_kq_head
+	lw	$t1, in_kq_tail
 	li	$v0, -1
+	beq	$t0, $t1, in_poll_done
+	lbu	$v0, in_kq($t0)
+	addiu	$t0, $t0, 1
+	andi	$t0, $t0, 15
+	sw	$t0, in_kq_head
+in_poll_done:
+	lw	$ra, 0($sp)
+	addiu	$sp, $sp, 4
 	jr	$ra
 
 # in_dispatch(a0 = key) -> v0 = ACT_* action, v1 = argument.
@@ -133,6 +172,8 @@ in_g_keys:
 	li	$v0, ACT_LOAD
 	li	$t1, 76			# 'L'
 	beq	$s0, $t1, in_done
+	li	$t1, 108		# 'l' works too
+	beq	$s0, $t1, in_done
 	li	$v0, ACT_SAVE
 	li	$t1, 83			# 'S'
 	beq	$s0, $t1, in_done
@@ -194,6 +235,11 @@ in_game:
 	beq	$s0, $t1, in_done
 	li	$v0, ACT_GAME
 	li	$t1, 104		# 'h': end the round
+	beq	$s0, $t1, in_done
+	li	$v0, ACT_LOAD		# 'l' / 'L': new round on the next layout
+	li	$t1, 108
+	beq	$s0, $t1, in_done
+	li	$t1, 76
 	beq	$s0, $t1, in_done
 	li	$v0, ACT_QUIT
 	li	$t1, 113		# 'q'
