@@ -16,7 +16,7 @@
 #   1-7 algorithm (BFS, DFS, Dijkstra, A*, Greedy, 0-1 BFS, DP)   space run/pause
 #   n step   r reset   + / - speed   t toggle 4-way / right+down moves
 #   c clear walls+weights   g random weights   m random maze   e edit mode
-#   v pin this run to the right half (compare view)
+#   v pin this run to the mini map (compare view)
 #   l or L next layout (built in; the last one is custom.bin if it exists)
 #   S save src/mazes/custom.bin   W append to results.csv
 #   h start / end a stump-the-search round (see game.asm)   q quit

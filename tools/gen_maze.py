@@ -206,7 +206,7 @@ def write_bank(path: str, mazes: list[tuple[str, list[int], int, int]]) -> None:
     lines.append("mzb_names:\t.word " + ", ".join(f"mzb_n_{n}" for n, *_ in mazes))
     for name, *_ in mazes:
         label = name.upper().replace("_", "-")
-        lines.append(f'mzb_n_{name}:\t.asciiz "{label:<9s}"')
+        lines.append(f'mzb_n_{name}:\t.asciiz "{label:<8s}"')
     lines.append("\t.align 2")
     with open(path, "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")

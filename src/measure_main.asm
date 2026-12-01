@@ -19,7 +19,7 @@
 # Same data order as demo.asm, so every array sits at the same address.
 
 	.data
-imageBuffer:	.space 0x80000		# keep first even though nothing is drawn
+imageBuffer:	.space DISP_BYTES		# keep first even though nothing is drawn
 	.include "mazes/loops.asm"	# default maze; a maze.bin argument replaces it
 	.include "data.asm"
 m_s_algo:	.asciiz "algo="
