@@ -4,4 +4,16 @@
 # build_measure.asm: same macro names as build_demo.asm, empty bodies.
 #
 # An empty macro body assembles to zero instructions (tested in MARS 4.5), so
-# the measurement build executes no drawing code at all.
+# the measurement build executes no drawing or tracing code at all.
+
+.macro DRAW_STATE (%cell)
+.end_macro
+
+.macro TRACE_EXPAND (%cell)
+.end_macro
+
+.macro TRACE_PATH
+.end_macro
+
+.macro SLEEP (%ms)
+.end_macro
