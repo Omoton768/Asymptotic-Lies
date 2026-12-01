@@ -7,24 +7,24 @@
 # data.asm. If this file has a .data section, it must END in .text, or the code
 # after its .include lands in the data segment with no error.
 #
-# Display: 512x256 pixels, 1x1 units, one word (0x00RRGGBB) per pixel, row-major
+# Display: 512x512 pixels, 1x1 units, one word (0x00RRGGBB) per pixel, row-major
 # from imageBuffer = 0x10010000. One pixel row is 512*4 = 2048 bytes.
-# A grid cell is an 8x8 pixel block, so the 32x32 grid fills the left 256x256.
-# The right 256x256 is the side panel: stats and legend text on top
-# (stats.asm), and in its bottom-left 128x128 a mini map of the pinned run
-# (compare view, key v): 4x4 pixels per cell, the top-left 3x3 painted.
-# We paint the top-left 7x7 of each block and leave a 1-pixel black line.
+# A grid cell is a 13x13 pixel block: we paint the top-left 12x12 and leave a
+# 1-pixel black line on its right and bottom, so the 32x32 grid fills the
+# top-left 416x416. The rest is the panel (stats.asm): a 96-pixel column on the
+# right and a 96-pixel strip along the bottom. The 96x96 corner they share holds
+# a mini map of the pinned run (compare view, key v), 3x3 pixels per cell.
 #
-#   top-left pixel of cell i = imageBuffer + row*8*2048 + col*8*4
-#                            = imageBuffer + (row << 14) + (col << 5)
+#   top-left pixel of cell i = imageBuffer + row*13*2048 + col*13*4
+#                            = imageBuffer + row*CELL_ROW_BYTES + col*CELL_COL_BYTES
 #   with row = i >> 5, col = i & 31
 #
 # Never read the framebuffer to find out state. Redraw from the state arrays.
 #
 # Every pixel store makes MARS's Bitmap Display repaint, so redrawing all 1024
-# cells (50,176 stores) on every reset or algorithm switch can bog MARS down.
+# cells (147,456 stores) on every reset or algorithm switch would bog MARS down.
 # rend_cell therefore remembers the color it last drew in each cell
-# (rend_shown, one word per cell; rend_shown_r for the right half) and skips
+# (rend_shown, one word per cell; rend_shown_r for the mini map) and skips
 # cells that already show the right color. That is our own record of what we
 # drew, not a read of the framebuffer. 0 means "unknown": no cell color is 0,
 # so at startup every cell gets drawn once. If you press Reset on the Bitmap
@@ -41,32 +41,34 @@ rend_mark:	.word 0		# 0, or the address of a saved terrain copy: walls that are
 				# open there are drawn in COL_MYWALL (the game's added walls).
 				# A pointer, so this file needs no game.asm label to assemble.
 rend_shown:	.space 4096	# color last drawn in each left-half cell (0 = unknown)
-rend_shown_r:	.space 4096	# same for the right half (compare view)
+rend_shown_r:	.space 4096	# same for the pinned mini map (compare view)
 	.text
+
+# REND_TOPLEFT: t0 = address of cell a0's top-left pixel. Uses $t1, $t2.
+.macro REND_TOPLEFT
+	srl	$t0, $a0, 5		# row
+	li	$t1, CELL_ROW_BYTES
+	mul	$t0, $t0, $t1
+	andi	$t1, $a0, 31		# col
+	li	$t2, CELL_COL_BYTES
+	mul	$t1, $t1, $t2
+	addu	$t0, $t0, $t1
+	la	$t1, imageBuffer
+	addu	$t0, $t0, $t1
+.end_macro
 
 # rend_cell_addr(a0 = cell 0..1023) -> v0 = address of its top-left pixel.
 # Leaf. Same math as rend_draw_cell; used by the t_corners test.
 rend_cell_addr:
-	srl	$t0, $a0, 5		# row
-	sll	$t0, $t0, 14		# row * 8 pixel rows * 2048 bytes
-	andi	$t1, $a0, 31		# col
-	sll	$t1, $t1, 5		# col * 8 pixels * 4 bytes
-	addu	$v0, $t0, $t1
-	la	$t1, imageBuffer
-	addu	$v0, $v0, $t1
+	REND_TOPLEFT
+	move	$v0, $t0
 	jr	$ra
 
 # draw_cell: rend_draw_cell(a0 = cell index 0-1023, a1 = color 0x00RRGGBB).
-# Leaf. Clobbers $t0-$t2 only. Exactly 49 stores (7x7), no loads.
+# Leaf. Clobbers $t0-$t2 only. Exactly 144 stores (12x12), no loads.
 rend_draw_cell:
-	srl	$t0, $a0, 5
-	sll	$t0, $t0, 14
-	andi	$t1, $a0, 31
-	sll	$t1, $t1, 5
-	addu	$t0, $t0, $t1
-	la	$t1, imageBuffer
-	addu	$t0, $t0, $t1		# t0 = top-left pixel
-	li	$t2, 7			# 7 pixel rows
+	REND_TOPLEFT
+	li	$t2, 12			# 12 pixel rows
 rend_dc_row:
 	sw	$a1, 0($t0)
 	sw	$a1, 4($t0)
@@ -75,34 +77,37 @@ rend_dc_row:
 	sw	$a1, 16($t0)
 	sw	$a1, 20($t0)
 	sw	$a1, 24($t0)
+	sw	$a1, 28($t0)
+	sw	$a1, 32($t0)
+	sw	$a1, 36($t0)
+	sw	$a1, 40($t0)
+	sw	$a1, 44($t0)
 	addiu	$t0, $t0, 2048		# next pixel row
 	addiu	$t2, $t2, -1
 	bnez	$t2, rend_dc_row
 	jr	$ra
 
-# rend_draw_frame(a0 = cell, a1 = color): outline of the 7x7 (edit cursor).
-# Leaf. Clobbers $t0-$t2. 24 stores.
+# rend_draw_frame(a0 = cell, a1 = color): a 2-pixel ring just inside the
+# cell's 12x12 (the edit cursor). Leaf. Clobbers $t0-$t2. 80 stores.
 rend_draw_frame:
-	srl	$t0, $a0, 5
-	sll	$t0, $t0, 14
-	andi	$t1, $a0, 31
-	sll	$t1, $t1, 5
-	addu	$t0, $t0, $t1
-	la	$t1, imageBuffer
-	addu	$t0, $t0, $t1
-	li	$t2, 7
-rend_fr_top:				# top row and bottom row (6 rows down = 12288 bytes)
+	REND_TOPLEFT
+	li	$t2, 12
+rend_fr_tb:				# pixel rows 0, 1, 10 and 11, all 12 pixels
 	sw	$a1, 0($t0)
-	sw	$a1, 12288($t0)
+	sw	$a1, 2048($t0)
+	sw	$a1, 20480($t0)
+	sw	$a1, 22528($t0)
 	addiu	$t0, $t0, 4
 	addiu	$t2, $t2, -1
-	bnez	$t2, rend_fr_top
-	addiu	$t0, $t0, -28		# back to the top-left pixel
-	addiu	$t0, $t0, 2048		# start at pixel row 1
-	li	$t2, 5
-rend_fr_side:				# left and right columns, rows 1..5
+	bnez	$t2, rend_fr_tb
+	addiu	$t0, $t0, -48		# back to the top-left pixel
+	addiu	$t0, $t0, 4096		# start at pixel row 2
+	li	$t2, 8
+rend_fr_side:				# pixel columns 0, 1, 10 and 11, rows 2..9
 	sw	$a1, 0($t0)
-	sw	$a1, 24($t0)
+	sw	$a1, 4($t0)
+	sw	$a1, 40($t0)
+	sw	$a1, 44($t0)
 	addiu	$t0, $t0, 2048
 	addiu	$t2, $t2, -1
 	bnez	$t2, rend_fr_side
@@ -111,20 +116,22 @@ rend_fr_side:				# left and right columns, rows 1..5
 	jr	$ra
 
 # rend_draw_cell_mini(a0 = cell, a1 = color): the cell in the pinned mini map,
-# a 3x3 block at x = 256 + col*4, y = 128 + row*4. Leaf. Clobbers $t0-$t1.
-#   address = imageBuffer + (128 + row*4)*2048 + (256 + col*4)*4
-#           = imageBuffer + 0x40000 + 1024 + (row << 13) + (col << 4)
+# a 3x3 block at x = 416 + col*3, y = 416 + row*3. Leaf. Clobbers $t0-$t1.
+#   address = imageBuffer + MINI_BASE + row*3*2048 + col*3*4
 rend_draw_cell_mini:
-	srl	$t0, $a0, 5
-	sll	$t0, $t0, 13
-	andi	$t1, $a0, 31
-	sll	$t1, $t1, 4
+	srl	$t0, $a0, 5		# row
+	sll	$t1, $t0, 12
+	sll	$t0, $t0, 11
+	addu	$t0, $t0, $t1		# row * 6144
+	andi	$t1, $a0, 31		# col
+	sll	$t1, $t1, 2
 	addu	$t0, $t0, $t1
+	sll	$t1, $t1, 1
+	addu	$t0, $t0, $t1		# + col * 12
 	la	$t1, imageBuffer
 	addu	$t0, $t0, $t1
-	lui	$t1, 4			# 0x40000 = 128 pixel rows down
+	li	$t1, MINI_BASE
 	addu	$t0, $t0, $t1
-	addiu	$t0, $t0, 1024		# 256 pixels right
 	sw	$a1, 0($t0)
 	sw	$a1, 4($t0)
 	sw	$a1, 8($t0)
@@ -220,7 +227,7 @@ rend_dm_loop:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# rend_draw_pinned(): copy the current run into the right half, cell by cell,
+# rend_draw_pinned(): copy the current run into the mini map, cell by cell,
 # by redrawing every cell from the state arrays there (never by reading pixels).
 rend_draw_pinned:
 	addiu	$sp, $sp, -8
@@ -261,25 +268,64 @@ rend_cp_next:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# rend_panel_fill(): paint the whole right half (x 256..511) the panel color.
-# Called once at startup: pixels from an earlier run survive re-assembling.
-rend_panel_fill:
+# rend_fill_rect(a0 = x, a1 = y, a2 = width, a3 = height, t9 = color): fill a
+# rectangle of pixels. Leaf. Clobbers $t0-$t4.
+rend_fill_rect:
 	la	$t0, imageBuffer
-	addiu	$t0, $t0, 1024		# x = 256
-	li	$t1, COL_PANEL
-	li	$t2, 256		# pixel rows
-rend_pf_row:
-	li	$t3, 64			# 256 pixels, 4 per pass
+	sll	$t1, $a1, 11		# y * 2048
+	addu	$t0, $t0, $t1
+	sll	$t1, $a0, 2		# x * 4
+	addu	$t0, $t0, $t1		# top-left pixel
+	move	$t2, $a3		# rows left
+rend_fl_row:
+	move	$t3, $a2		# pixels left in this row
 	move	$t4, $t0
-rend_pf_px:
-	sw	$t1, 0($t4)
-	sw	$t1, 4($t4)
-	sw	$t1, 8($t4)
-	sw	$t1, 12($t4)
-	addiu	$t4, $t4, 16
+rend_fl_px:
+	sw	$t9, 0($t4)
+	addiu	$t4, $t4, 4
 	addiu	$t3, $t3, -1
-	bnez	$t3, rend_pf_px
+	bnez	$t3, rend_fl_px
 	addiu	$t0, $t0, 2048
 	addiu	$t2, $t2, -1
-	bnez	$t2, rend_pf_row
+	bnez	$t2, rend_fl_row
+	jr	$ra
+
+# rend_panel_fill(): paint everything that isn't a cell: the panel (right
+# column and bottom strip) in COL_PANEL, and the black line on the right and
+# bottom of every cell. Called once at startup: pixels from an earlier run
+# survive re-assembling.
+rend_panel_fill:
+	addiu	$sp, $sp, -8
+	sw	$ra, 4($sp)
+	sw	$s0, 0($sp)
+	li	$t9, COL_PANEL
+	li	$a0, GRID_PX		# right column: x 416..511, y 0..511
+	li	$a1, 0
+	li	$a2, 96
+	li	$a3, 512
+	jal	rend_fill_rect
+	li	$a0, 0			# bottom strip: x 0..415, y 416..511
+	li	$a1, GRID_PX
+	li	$a2, GRID_PX
+	li	$a3, 96
+	jal	rend_fill_rect
+	li	$s0, 12			# lines at 12, 25, ..., 415
+rend_pf_line:
+	li	$t9, 0
+	li	$a0, 0			# horizontal: y = s0
+	move	$a1, $s0
+	li	$a2, GRID_PX
+	li	$a3, 1
+	jal	rend_fill_rect
+	move	$a0, $s0		# vertical: x = s0
+	li	$a1, 0
+	li	$a2, 1
+	li	$a3, GRID_PX
+	jal	rend_fill_rect
+	addiu	$s0, $s0, 13
+	slti	$t0, $s0, GRID_PX
+	bnez	$t0, rend_pf_line
+	lw	$s0, 0($sp)
+	lw	$ra, 4($sp)
+	addiu	$sp, $sp, 8
 	jr	$ra

@@ -3,14 +3,14 @@
 #
 # demo.asm: entry point for the animated, interactive build.
 #
-# Connect Bitmap Display (defaults: 1x1 units, 512x256, base 0x10010000) and
+# Connect Bitmap Display (1x1 units, 512 wide, 512 HIGH, base 0x10010000) and
 # the Keyboard and Display MMIO Simulator (only its keyboard box is used: click
 # it, then type). Set the Run speed slider to max. Launch MARS from the repo
 # root only if you want S / W / the CUSTOM layout to find their files.
 #
 # Required order in this file (MARS lays memory out in the order it reads it):
 #   1. .include "consts.asm", then "build_demo.asm"   emit nothing; must precede every use
-#   2. .data, then imageBuffer: .space 0x80000    always the first data
+#   2. .data, then imageBuffer: .space DISP_BYTES    always the first data
 #   3. .include a maze from mazes/, then .include "data.asm"    data only
 #   4. .text, .globl main, main:    main's code is the first instruction in .text
 #      (MARS starts at the first .text instruction, not at main)
@@ -23,16 +23,18 @@
 # Every pixel store makes the Bitmap Display repaint, so the side panel's
 # stats refresh about 4 times a second while a search runs (every frame when
 # idle, which costs nothing when nothing changed).
-# The left 256x256 of the display is the live grid; the right 256x256 is the
-# side panel: stats, controls and legend (stats.asm) and a mini map of the run
-# pinned with v, so two algorithms can be compared on one maze.
+# The top-left 416x416 of the display is the live grid. The panel (stats.asm)
+# is the column on its right (stats, color key, pinned-run caption) and the
+# strip below it (controls for the current mode); in the corner they share
+# sits a mini map of the run pinned with v, so two algorithms can be compared
+# on one maze.
 # Keys are listed in input.asm and on screen.
 
 	.include "consts.asm"
 	.include "build_demo.asm"
 
 	.data
-imageBuffer:	.space 0x80000
+imageBuffer:	.space DISP_BYTES
 	.include "mazes/loops.asm"
 	.include "data.asm"
 	.include "mazes/bank.asm"	# every layout, for the L key (no files needed)
@@ -45,8 +47,8 @@ demo_modified:	.word 0		# 1 = edited since it was loaded (shown as '*')
 demo_dirty:	.word 0		# 1 = maze painted since the last run_init; init before stepping
 demo_gbase:	.word 0		# 1 = a game round's baseline run is playing
 demo_frame_n:	.word 0		# frame counter (stats refresh every 8th frame while running)
-# compare view: the run pinned to the right half (key v)
-demo_pin_valid:	.word 0		# 1 = the right half shows a pinned run
+# compare view: the run pinned to the mini map (key v)
+demo_pin_valid:	.word 0		# 1 = the mini map shows a pinned run
 demo_pin_algo:	.word 0		# its algorithm id, move set and counters
 demo_pin_moves:	.word 0
 demo_pin_status: .word 0
@@ -55,8 +57,8 @@ demo_pin_peak:	.word 0
 demo_pin_steps:	.word 0
 demo_pin_cost:	.word 0
 demo_mz_custom:	.asciiz "src/mazes/custom.bin"	# S saves here; the CUSTOM layout loads it
-demo_n_custom:	.asciiz "CUSTOM   "
-demo_n_random:	.asciiz "RANDOM   "
+demo_n_custom:	.asciiz "CUSTOM  "
+demo_n_random:	.asciiz "RANDOM  "
 	.align 2
 demo_layout_names: .word mzb_n_perfect, mzb_n_loops, mzb_n_empty, mzb_n_open, mzb_n_weighted
 		.word mzb_n_zero_one, mzb_n_dp, demo_n_custom, demo_n_random
@@ -78,7 +80,7 @@ main:
 	jal	algo_select
 	jal	run_init
 	jal	rend_draw_maze
-	jal	rend_panel_fill		# side panel background (also clears old pixels)
+	jal	rend_panel_fill		# panel background and cell lines (also clears old pixels)
 	jal	st_full
 
 demo_frame:
@@ -260,7 +262,7 @@ demo_ap_done:
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-demo_a_pin:				# copy this run to the right half (compare view)
+demo_a_pin:				# copy this run to the mini map (compare view)
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
 	li	$t0, 1
@@ -289,7 +291,7 @@ demo_pn_moves:
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-# demo_unpin(): if a run is pinned, blank the right half and forget it.
+# demo_unpin(): if a run is pinned, blank the mini map and forget it.
 # During a game round the pin is the baseline, so it stays.
 demo_unpin:
 	lw	$t0, gm_on
@@ -309,7 +311,7 @@ demo_up_none:
 # demo_a_game(): h starts a stump-the-search round, or ends the current one.
 # Start: the selected algorithm solves the maze as it is (the baseline),
 # animated by the normal frame loop; demo_finished then pins that run to the
-# right half and hands the player GAME_WALLS walls. End: the original maze
+# mini map and hands the player GAME_WALLS walls. End: the original maze
 # comes back.
 demo_a_game:
 	addiu	$sp, $sp, -4
@@ -363,8 +365,9 @@ demo_fin_base:				# the baseline just finished
 	lw	$t0, srch_status
 	li	$t1, ST_FOUND
 	bne	$t0, $t1, demo_fin_done	# no path even now: nothing to play
-	jal	demo_a_pin		# baseline on the right half
-	lw	$a0, srch_expanded
+	jal	demo_a_pin		# baseline on the mini map
+	jal	gm_score		# the baseline is scored like every other run
+	move	$a0, $v0
 	jal	gm_begin
 	li	$t0, 1			# show the cursor, no brush
 	sw	$t0, in_edit

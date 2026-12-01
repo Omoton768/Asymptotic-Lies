@@ -45,6 +45,16 @@
 .eqv D_ARG		44		# command-line name (asciiz)
 
 # ---- colors (0x00RRGGBB), from the Quant Guild reference palette ------------
+# Display: 512x512 pixels (Bitmap Display: unit 1x1, 512 x 512, base 0x10010000).
+# The grid is the top-left 416x416: 32 cells of 13 pixels (12 painted + a black
+# line). The panel is the 96-pixel column on the right and the 96-pixel strip
+# along the bottom; the pinned run's mini map is the 96x96 corner they share.
+.eqv DISP_BYTES		0x100000	# 512 * 512 pixels * 4 bytes (imageBuffer's size)
+.eqv GRID_PX		416		# grid width and height in pixels
+.eqv CELL_ROW_BYTES	26624		# one row of cells: 13 pixel rows * 2048 bytes
+.eqv CELL_COL_BYTES	52		# one column of cells: 13 pixels * 4 bytes
+.eqv MINI_BASE		0xD0680		# mini map top-left (416, 416): 416*2048 + 416*4
+
 .eqv COL_WALL		0x000C0F17
 .eqv COL_PATH		0x00F5C542
 .eqv COL_START		0x003FC960
@@ -76,11 +86,13 @@
 .eqv ACT_QUIT		15
 .eqv ACT_EDIT		16		# edit mode switched on or off
 .eqv ACT_PAINT		17		# a wall or cost under the cursor changed
-.eqv ACT_PIN		18		# copy the current run to the right half
+.eqv ACT_PIN		18		# copy the current run to the mini map
 .eqv ACT_GAME		19		# start or end a stump-the-search round
 
 # ---- stump-the-search game ----------------------------------------------------
 .eqv GAME_WALLS		30		# walls a player may add per round
+.eqv GAME_STEP_PTS	2		# game score: points per step of the path found
+					# (also spelled out in stats.asm's st_cg4 line)
 
 # ---- MMIO (Keyboard and Display MMIO Simulator) -----------------------------
 # Base 0xFFFF0000: +0 receiver control, +4 receiver data,

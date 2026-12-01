@@ -244,11 +244,11 @@ mzb_dp:
 mzb_count:	.word 7
 mzb_table:	.word mzb_perfect, mzb_loops, mzb_empty, mzb_open, mzb_weighted, mzb_zero_one, mzb_dp
 mzb_names:	.word mzb_n_perfect, mzb_n_loops, mzb_n_empty, mzb_n_open, mzb_n_weighted, mzb_n_zero_one, mzb_n_dp
-mzb_n_perfect:	.asciiz "PERFECT  "
-mzb_n_loops:	.asciiz "LOOPS    "
-mzb_n_empty:	.asciiz "EMPTY    "
-mzb_n_open:	.asciiz "OPEN     "
-mzb_n_weighted:	.asciiz "WEIGHTED "
-mzb_n_zero_one:	.asciiz "ZERO-ONE "
-mzb_n_dp:	.asciiz "DP       "
+mzb_n_perfect:	.asciiz "PERFECT "
+mzb_n_loops:	.asciiz "LOOPS   "
+mzb_n_empty:	.asciiz "EMPTY   "
+mzb_n_open:	.asciiz "OPEN    "
+mzb_n_weighted:	.asciiz "WEIGHTED"
+mzb_n_zero_one:	.asciiz "ZERO-ONE"
+mzb_n_dp:	.asciiz "DP      "
 	.align 2

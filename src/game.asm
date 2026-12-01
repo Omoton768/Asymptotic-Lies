@@ -8,11 +8,15 @@
 # after its .include lands in the data segment with no error.
 #
 # A round: the selected algorithm first solves the maze as it is (the baseline,
-# pinned to the right half). The player then gets GAME_WALLS walls to add, and
-# scores the number of cells the algorithm has to expand on the new maze. The
-# goal must stay reachable: a run that finds no path scores nothing.
+# pinned to the mini map). The player then gets GAME_WALLS walls to add. A run
+# scores the cells the algorithm has to expand plus GAME_STEP_PTS points per
+# step of the path it finds (gm_score), and the baseline is scored the same
+# way. So the player wants walls that both waste the search's effort and force
+# a long detour. The goal must stay reachable: a run that finds no path scores
+# nothing.
 # It's a game about worst-case inputs: Greedy and A* are fast only on friendly
-# mazes, while BFS and Dijkstra do nearly all the work whatever you build.
+# mazes, while BFS and Dijkstra do nearly all the work whatever you build (for
+# those, the longer path is where the points are).
 #
 # demo.asm runs the round (start, end, runs); this module owns the rules:
 # the copy of the original maze, the wall budget, and the scores.
@@ -97,15 +101,27 @@ gm_t_no:
 	li	$v0, 0
 	jr	$ra
 
+# gm_score() -> v0 = the score of the run that just found the goal:
+# cells expanded + GAME_STEP_PTS per step of its path. Both numbers are on the
+# panel (EXPANDED, STEPS), so players can check the math. Leaf.
+gm_score:
+	lw	$v0, path_len
+	li	$t0, GAME_STEP_PTS
+	mul	$v0, $v0, $t0
+	lw	$t0, srch_expanded
+	addu	$v0, $v0, $t0
+	jr	$ra
+
 # gm_finished(): a run just ended during a round. Score it, keep the best,
-# and log each new best to scores.csv.
+# and log each new best to game_scores.csv.
 gm_finished:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
 	lw	$t0, srch_status
 	li	$t1, ST_FOUND
 	bne	$t0, $t1, gm_f_blocked
-	lw	$t2, srch_expanded	# score = cells the search had to expand
+	jal	gm_score		# expanded + points for the path's length
+	move	$t2, $v0
 	sw	$t2, gm_last
 	lw	$t3, gm_best
 	slt	$t4, $t3, $t2

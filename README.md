@@ -17,19 +17,19 @@ The behavior of each search (neighbor order, when a cell counts as visited, tie-
 2. Launch it from the repo root (`java -jar Mars4_5.jar`). The demo runs from anywhere, but `S`, `W` and the CUSTOM layout use files relative to the folder MARS starts in.
 3. In Settings, make sure **Assemble all files in directory** is off. Otherwise every `.asm` in `src/` gets assembled together and the labels collide.
 4. Open `src/demo.asm`.
-5. Tools → Bitmap Display → Connect to MIPS. Leave the default settings (1×1 units, 512×256, base 0x10010000).
+5. Tools → Bitmap Display. Set **Display Height in Pixels to 512** (the default is 256). Keep the other defaults: unit width and height 1, display width 512, base address 0x10010000 (static data). Then Connect to MIPS. With the height left at 256 you'd only see the top half of the grid.
 6. Tools → Keyboard and Display MMIO Simulator → Connect to MIPS. Only its lower (keyboard) box is used: click it, then type.
 7. Set the Run speed slider to max, then Assemble and Run. (Below max, MARS runs about 30 instructions a second, and drawing the starting maze alone would take hours.)
 
 Open only the entry file (`demo.asm`, `measure.asm` or `trace.asm`). Its `.include` lines pull in the rest; assembling a module like `search.asm` on its own fails with undefined labels. The demo redraws only what changed (every pixel store makes the Bitmap Display repaint), so if you press Reset on the Bitmap Display mid-run, Assemble and Run again to repaint everything.
 
-**The screen.** The left half is the maze. The right half is a side panel, drawn in pixel text by `stats.asm`:
+**The screen.** The maze fills the top-left 416×416 (each cell is 12×12 pixels). The panel around it is drawn in pixel text by `stats.asm`:
 
-- **Top:** algorithm, layout (`*` once you've edited it), mode (EXPLORE / EDIT / GAME), status, cells expanded, frontier size, peak frontier, path steps and cost, speed, move set and the edit cursor.
-- **Game rows:** whether a round is on, your high score, and during a round your score, the baseline, walls left and walls placed.
-- **Controls:** the key list. It switches to the game's keys during a round.
-- **Bottom left:** a mini map of the pinned run (key `v`).
-- **Bottom right:** what's pinned, and a color legend.
+- **Right column, top:** algorithm, layout (`MAZE*` once you've edited it), mode (EXPLORE / EDIT / GAME, color-coded), status (FOUND is green, NO PATH red), move set, and the paint brush while editing.
+- **Right column, numbers:** cells expanded, frontier size, peak frontier, path steps and cost, speed; then your high score, and during a game round your score, the baseline and walls left.
+- **Right column, color key:** what each cell color means.
+- **Bottom strip:** the keys for the mode you're in. It switches between explore, edit and game controls.
+- **Bottom-right corner:** a mini map of the pinned run (key `v`), with its name, cells expanded and steps just above it.
 
 The MMIO window is only for typing; nothing is printed there (MARS's MMIO text box can stall or hang MARS when a program prints a lot).
 
@@ -51,9 +51,9 @@ The MMIO window is only for typing; nothing is printed there (MARS's MMIO text b
 
 Colors follow the reference: green start, red goal, teal frontier, indigo expanded, gold path, near-black wall. Heavier terrain is tinted brown; cost-0 cells are pale blue; walls you add in a game are brick red.
 
-**Compare view.** Press `v` and the current run is copied to the mini map with its name and cells expanded; then pick another algorithm (or `t` for right/down moves) and run it on the left. Example: `3` `space`, wait, `v`, `4` `space` puts Dijkstra's full disc next to A*'s narrow cone on the same maze. Changing the maze (editing, `c`, `g`, `m`, `l`) clears the pinned run, since it no longer matches.
+**Compare view.** Press `v` and the current run is copied to the mini map with its name, cells expanded and steps; then pick another algorithm (or `t` for right/down moves) and run it on the left. Example: `3` `space`, wait, `v`, `4` `space` puts Dijkstra's full disc next to A*'s narrow cone on the same maze. Changing the maze (editing, `c`, `g`, `m`, `l`) clears the pinned run, since it no longer matches.
 
-**Stump the search (a game).** Pick an algorithm and a layout, then press `h`. The algorithm first solves the maze as it is; that baseline run is animated, then pinned to the mini map, and the round starts. You get 30 walls: move the cursor with `w a s d` and press `x` to add a wall, or `x` on one of your red walls to take it back. Press `space` to run on your maze. Your score is the number of cells the search has to expand; the panel shows it next to the baseline, the walls you have left and placed, and your high score (best of every round since you started the program). Each new best is also logged to `scores.csv`. The goal must stay reachable: a run that finds no path scores nothing (BLOCKED). Original walls, the start and the goal can't be touched. `l` starts a new round on the next layout; `h` ends the round and puts the original maze back.
+**Stump the search (a game).** Pick an algorithm and a layout, then press `h`. The algorithm first solves the maze as it is; that baseline run is animated, then pinned to the mini map, and the round starts. You get 30 walls: move the cursor with `w a s d` and press `x` to add a wall, or `x` on one of your red walls to take it back. Press `space` to run on your maze. Your score is the number of cells the search has to expand plus 2 points for every step of the path it finds: **score = EXPANDED + 2 × STEPS**, both numbers shown on the panel. The baseline is scored the same way. So the best walls do two things: they make the search waste effort, and they force a long detour. Detours are where the points are against BFS and Dijkstra, which explore nearly everything anyway. The panel shows your score next to the baseline, the walls you have left, and your high score (best of every round since you started the program). Each new best is also logged to `game_scores.csv` (algorithm, walls used, cells expanded, path steps, score, baseline). To change the points per step, edit `GAME_STEP_PTS` in `consts.asm`. The goal must stay reachable: a run that finds no path scores nothing (BLOCKED). Original walls, the start and the goal can't be touched. `l` starts a new round on the next layout; `h` ends the round and puts the original maze back.
 
 It's a game about worst-case inputs: Greedy (`5`) and A* (`4`) are fast only on friendly mazes, and a few well-placed walls can triple their work, while BFS and Dijkstra already expand nearly everything reachable whatever you build. Good boards to try are EMPTY with Greedy, and LOOPS or OPEN with A*.
 
