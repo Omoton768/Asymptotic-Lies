@@ -48,7 +48,7 @@ Your high score is the best score of every round since the program started (it s
 
 Letters work in either case (Shift only matters for the jump). Keys are handled the moment they arrive, even while the maze is being redrawn, so fast typing doesn't drop moves. MARS gives programs no mouse input (the Bitmap Display only shows pixels), so walls are placed with the keyboard cursor.
 
-**The screen.** The maze fills the top-left 352×352 (each cell is 10×10 pixels plus a grid line). The panel is drawn in pixel text by `stats.asm`:
+**The screen.** The maze fills the top-left 341×341: 31×31 cells of 10×10 pixels plus a grid line. (The outer wall ring, row and column 31, isn't drawn: row and column 30 are always wall already, so this gives one border line on every side.) The panel is drawn in pixel text by `stats.asm`:
 
 - **Right column, top:** the algorithm's name in large text, its full name, and the maze.
 - **COMPLEXITY:** its time and space complexity, its frontier, and whether it's optimal. Below that, the current maze's size (V open cells, E possible moves, H the heap's height, or R the DP sweep's rectangle), the algorithm's **exact work bound** for this maze (the formula and its value, e.g. V + E = 483 + 1,032 = 1,515 for BFS on LOOPS), and **OPS USED**: the frontier pops, moves looked at and heap sifts so far, with the percentage of the bound. The count can never pass the bound (see `results/README.md`, section 1).
@@ -116,7 +116,10 @@ If `java` hangs with no output on macOS, it's waiting for the window server. The
 ```
 python3 harness/compare.py      # MIPS (src/trace.asm) vs the Python reference, all algorithms x all mazes
 python3 harness/ref_search.py   # the one-loop Python reference vs a transcription of the Quant Guild code
+python3 harness/test_game.py    # plays the game itself in MARS (about a minute; --quick for 15 s)
 ```
+
+`test_game.py` plays `demo.asm` through the real keyboard path: a round with every algorithm on every layout plus two random mazes, with random walls (some on cells the rules forbid, some taken back). After every key it checks the maze and walls left against a model of the rules. After every run it checks status, cells expanded, steps, work, score, BLOCKED, the high score, V and E, the work bound, and the line written to `game_scores.csv`, all against the Python reference. It then tests every key and rule: the border, Shift, the 30-wall budget, take-backs, off-limits cells, `n`, `r`, pause, speed limits, keys during a baseline, `c`, `l`, `m` and `q`. `--seed N` picks different walls, and `--shots DIR` saves a screenshot after every scored run.
 
 `compare.py` diffs the full expansion order, the path, cells expanded, peak frontier, path steps and cost. It also checks the trace build's V and E against Python's, and that the operations counted (pops + scans + sifts) never exceed the algorithm's bound; `-v` prints how much of its bound each case used. If the Quant Guild code is in `reference/python/` (`grid.py`, `algorithms.py`), it also checks our reference against it. `src/tests/t_corners.asm` is the `draw_cell` smoke test.
 
@@ -168,7 +171,8 @@ src/
   tests/t_corners.asm draw_cell smoke test
 harness/  compare.py (correctness, work bound, --measure [--cache], --sweep), ref_search.py (Python reference),
           MarsCache.java (headless cache simulator), cache_regions.py (misses by label),
-          DemoDriver.java (scripted demo runs with screenshots), stump.py (greedy wall-placing player),
+          DemoDriver.java (scripted demo runs with screenshots), test_game.py (plays and checks the game),
+          stump.py (greedy wall-placing player),
           plots.py (charts)
 results/  README.md (the findings), instructions.csv, cache_sweep.csv, stump.csv, *.png
 tools/    gen_maze.py

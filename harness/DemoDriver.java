@@ -16,12 +16,19 @@
 //   until:ADDR=VAL[,N]  run until the word at ADDR (hex, or a label from
 //               "labels" below) equals VAL, checking every 100k instructions,
 //               at most N instructions (default 200M)
+//   untilnot:ADDR=VAL[,N]  the same, until the word is NOT VAL
 //   shot:NAME   save OUTDIR/NAME.png
 //   peek:LABEL  print the word at a data label (gm_on, srch_status, ...)
+//   words:LABEL,N  print N words starting at a label, space-separated
 // Labels are looked up in the assembled program's symbol table.
+// With "-" as the only step, steps are read from stdin one per line, and
+// every step's output ends with a line "#END" (harness/test_game.py drives
+// the game this way, deciding each step from the last one's answer).
 
 import java.awt.image.BufferedImage;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Observable;
 import java.util.Observer;
@@ -98,6 +105,38 @@ public class DemoDriver {
         System.out.println("  saved " + f.getPath());
     }
 
+    static void step(String s, File out) throws Exception {
+        System.out.println(s);
+        if (s.startsWith("k:")) {
+            for (char c : s.substring(2).toCharArray()) type(c == '_' ? ' ' : c);
+        } else if (s.startsWith("run:")) {
+            run(Long.parseLong(s.substring(4)));
+        } else if (s.startsWith("until:") || s.startsWith("untilnot:")) {
+            boolean not = s.startsWith("untilnot:");
+            String[] p = s.substring(not ? 9 : 6).split("[=,]");
+            int a = addr(p[0]), v = Integer.parseInt(p[1]);
+            long max = p.length > 2 ? Long.parseLong(p[2]) : 200_000_000L, spent = 0;
+            while (((peek(a) == v) == not) && spent < max && !exited) { run(100_000); spent += 100_000; }
+            boolean ok = (peek(a) == v) != not;
+            System.out.println("  " + p[0] + "=" + peek(a) + " after " + spent + " instructions"
+                    + (ok ? "" : "  ** TIMED OUT **"));
+        } else if (s.startsWith("shot:")) {
+            shot(new File(out, s.substring(5) + ".png"));
+        } else if (s.startsWith("peek:")) {
+            for (String l : s.substring(5).split(","))
+                System.out.println("  " + l + " = " + peek(addr(l)));
+        } else if (s.startsWith("words:")) {
+            String[] p = s.substring(6).split(",");
+            int a = addr(p[0]), n = Integer.parseInt(p[1]);
+            StringBuilder b = new StringBuilder("  " + p[0] + " =");
+            for (int i = 0; i < n; i++) b.append(' ').append(peek(a + 4 * i));
+            System.out.println(b);
+        } else {
+            throw new IllegalArgumentException("unknown step: " + s);
+        }
+        if (exited) System.out.println("  (exited)");
+    }
+
     public static void main(String[] args) throws Exception {
         System.setProperty("java.awt.headless", "true");
         String asm = args[0];
@@ -130,32 +169,22 @@ public class DemoDriver {
         }, RX_DATA, RX_DATA);
 
         try {
-            for (int i = 2; i < args.length; i++) {
-                String s = args[i];
-                System.out.println(s);
-                if (s.startsWith("k:")) {
-                    for (char c : s.substring(2).toCharArray()) type(c == '_' ? ' ' : c);
-                } else if (s.startsWith("run:")) {
-                    run(Long.parseLong(s.substring(4)));
-                } else if (s.startsWith("until:")) {
-                    String[] p = s.substring(6).split("[=,]");
-                    int a = addr(p[0]), v = Integer.parseInt(p[1]);
-                    long max = p.length > 2 ? Long.parseLong(p[2]) : 200_000_000L, spent = 0;
-                    while (peek(a) != v && spent < max && !exited) { run(100_000); spent += 100_000; }
-                    System.out.println("  " + p[0] + "=" + peek(a) + " after " + spent + " instructions"
-                            + (peek(a) == v ? "" : "  ** TIMED OUT **"));
-                } else if (s.startsWith("shot:")) {
-                    shot(new File(out, s.substring(5) + ".png"));
-                } else if (s.startsWith("peek:")) {
-                    for (String l : s.substring(5).split(","))
-                        System.out.println("  " + l + " = " + peek(addr(l)));
-                } else {
-                    throw new IllegalArgumentException("unknown step: " + s);
+            if (args.length == 3 && args[2].equals("-")) {
+                BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+                String line;
+                while ((line = in.readLine()) != null) {
+                    line = line.trim();
+                    if (!line.isEmpty()) step(line, out);
+                    System.out.println("#END");
+                    System.out.flush();
                 }
+            } else {
+                for (int i = 2; i < args.length; i++) step(args[i], out);
             }
         } catch (ProcessingException e) {
             System.out.println("RUNTIME ERROR after ~" + executed + " instructions:\n"
                     + e.errors().generateErrorAndWarningReport());
+            System.out.println("#END");
             System.exit(1);
         }
         System.out.println("done, ~" + executed + " instructions");
