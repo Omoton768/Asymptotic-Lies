@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_all.sh: runs every test. The GitHub Actions workflow and the pre-push hook call it.
+# test_all.sh: runs every test. The GitHub Actions workflow calls it.
 #
 # Quick by default: every build, the baseline and every rung on the 7 mazes, quick game tests.
 # --full adds the saved worst-case mazes, random stress mazes and the full game suite.

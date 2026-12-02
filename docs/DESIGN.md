@@ -129,8 +129,7 @@ keep kicking each other out. That's what the padded and packed builds below go a
   stress mazes.
 - **The game itself.** `test_game.py` plays `demo.asm` in MARS and checks every score, rule and key.
 - **One command.** `bash scripts/test_all.sh` runs all of it (`--full` adds the worst-case and
-  stress mazes). GitHub Actions runs `--full` on every push, and there's a pre-push hook
-  (`git config core.hooksPath .githooks` turns it on).
+  stress mazes). GitHub Actions runs `--full` on every push.
 
 ## The cache builds (measurement only, the game doesn't change)
 
