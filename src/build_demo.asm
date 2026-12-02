@@ -26,7 +26,7 @@
 .end_macro
 
 # COUNT(label): add 1 to an operation counter (srch_pops, srch_scans,
-# srch_sifts). Uses $k0, which nothing else in this program touches.
+# srch_sifts). It uses $k0, which nothing else in the program touches.
 .macro COUNT (%lab)
 	lw	$k0, %lab
 	addiu	$k0, $k0, 1
@@ -43,8 +43,8 @@
 .macro TRACE_PATH
 .end_macro
 
-# SLEEP(ms): pause ms milliseconds (an immediate). The demo avoids it: a key
-# typed while MARS sleeps can deadlock the keyboard tool (see demo_wait).
+# SLEEP(ms): pause for ms milliseconds (an immediate). The demo avoids it: a
+# key typed while MARS sleeps can deadlock the keyboard tool (see demo_wait).
 .macro SLEEP (%ms)
 	li	$v0, 32
 	li	$a0, %ms

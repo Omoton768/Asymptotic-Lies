@@ -9,8 +9,8 @@
 # call makes 100 stores (Instruction Statistics shows Memory = 515: 500 stores
 # plus the test's 15 loads).
 #
-# Laid out like demo.asm. render.asm refers to the state arrays, so a maze and
-# data.asm come along.
+# It's laid out like demo.asm. render.asm refers to the state arrays, so a maze
+# and data.asm come along.
 
 	.include "../consts.asm"
 	.include "../variant_base.asm"	# DATA_PAD, which data.asm needs
@@ -19,9 +19,9 @@ imageBuffer:	.space DISP_BYTES
 	.include "../mazes/empty.asm"
 	.include "../data.asm"
 # Grid corners, then one cell in diagonally: red, green, blue, yellow, white.
-# Expected top-left = 0x10010000 + row*22528 + col*44 (11x11-pixel cells). The
-# grid is 352 pixels wide, so cells 31 and 1023 end 160 short of the display's
-# right edge.
+# Expected top-left = 0x10010000 + row*22528 + col*44 (11x11-pixel cells).
+# The grid is 352 pixels wide, so cells 31 and 1023 end 160 pixels short of
+# the display's right edge.
 t_cells:	.word 0, 31, 992, 1023, 33
 t_colors:	.word 0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFF00, 0x00FFFFFF
 t_expect:	.word 0x10010000, 0x10010554, 0x100BA800, 0x100BAD54, 0x1001582C

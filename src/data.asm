@@ -24,7 +24,7 @@ closed:		.space 1024	# one byte per cell: 0 not expanded, 1 expanded, 2 on the f
 # ---- the frontier ----------------------------------------------------------
 # One buffer for every frontier module, so each algorithm's frontier sits at
 # the same address. It holds 4096 heap entries; a search pushes at most
-# 1 + 4*900 = 3601. fio_load_maze also reads files into it.
+# 1 + 4*900 = 3601, so it never fills. fio_load_maze also reads files into it.
 fr_buf:		.space 32768
 
 # frontier bookkeeping (each frontier module owns its own words)
@@ -40,7 +40,7 @@ dq_tail:	.word 0		# deque: index one past the back entry
 srch_algo:	.word 0		# selected algorithm id (A_BFS ...)
 srch_moves:	.word 0		# 0 = up/down/left/right, 1 = right/down only
 srch_status:	.word 0		# ST_RUNNING, ST_FOUND or ST_NOPATH
-srch_stepfn:	.word 0		# search_step or dp_step
+srch_stepfn:	.word 0		# the selected algorithm's step routine
 srch_pushfn:	.word 0		# frontier push routine
 srch_popfn:	.word 0		# frontier pop routine
 srch_cmask:	.word 0		# step cost = (terrain & cmask) + cadd

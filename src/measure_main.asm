@@ -168,13 +168,13 @@ m_die:
 	li	$a0, 1
 	syscall
 
-# m_puts(a0 = string): print it. Leaf, clobbers $v0.
+# m_puts(a0 = string): print the string (leaf, clobbers $v0).
 m_puts:
 	li	$v0, 4
 	syscall
 	jr	$ra
 
-# m_put_kv(a0 = label, a1 = number): print both. Leaf, clobbers $v0 and $a0.
+# m_put_kv(a0 = label, a1 = number): print the label and number (leaf, clobbers $v0, $a0).
 m_put_kv:
 	li	$v0, 4
 	syscall
@@ -183,7 +183,7 @@ m_put_kv:
 	syscall
 	jr	$ra
 
-# m_streq(a0, a1): v0 = 1 if the strings match, else 0. Leaf, clobbers $t0, $t1, $a0, $a1.
+# m_streq(a0, a1): v0 = 1 if the strings match, else 0 (leaf, clobbers $t0, $t1, $a0, $a1).
 m_streq:
 	lbu	$t0, 0($a0)
 	lbu	$t1, 0($a1)
@@ -200,7 +200,7 @@ m_streq_no:
 	jr	$ra
 
 # m_find_algo(a0 = name): v0 = id of the algorithm with that command-line
-# name, or -1. Clobbers $t0, $t1, $a0 and $a1.
+# name, or -1 (clobbers $t0, $t1, $a0, $a1).
 m_find_algo:
 	addiu	$sp, $sp, -16
 	sw	$ra, 12($sp)

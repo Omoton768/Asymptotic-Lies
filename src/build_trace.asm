@@ -56,8 +56,8 @@
 
 # GUARD_LT(reg, limit, code): check a packing or capacity limit on every traced
 # run. If reg >= limit (unsigned), print "G<code>" on its own line and exit with
-# code 3. limit must be an immediate up to 0x7FFF, the largest sltiu accepts in
-# MARS. Uses $k1; writes $v0 and $a0 only on the failure path.
+# code 3. limit must be an immediate of at most 0x7FFF (MARS rejects larger
+# sltiu immediates). It uses $k1 and writes $v0 and $a0 only on failure.
 .macro GUARD_LT (%reg, %limit, %code)
 	sltiu	$k1, %reg, %limit
 	bnez	$k1, guard_ok
