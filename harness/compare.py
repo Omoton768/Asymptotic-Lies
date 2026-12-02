@@ -7,12 +7,14 @@ Run from the repo root (MARS resolves maze paths from the folder it starts in):
 
   python3 harness/compare.py              correctness: every algorithm on every maze
   python3 harness/compare.py --measure    instruction counts (search only) -> results/instructions.csv
+  python3 harness/compare.py --measure --cache   ... plus data cache hit rates (headless, harness/MarsCache.java)
 
 Options:
   --mars PATH        Mars4_5.jar (default: ./Mars4_5.jar, or $MARS_JAR)
   --runner "CMD"     use CMD instead of "java -jar <jar>" to run a .asm file
   --mazes a,b        only these mazes (names in src/mazes, no extension)
   --algos x,y        only these algorithms
+  --cache            with --measure: also simulate data caches (see CACHES below)
   -v                 print every case, not just failures
 
 Correctness runs src/trace.asm, which prints "e <cell>" per expansion and
@@ -43,6 +45,14 @@ from gen_maze import read_bin  # noqa: E402
 
 MAZE_DIR = os.path.join(ROOT, "src", "mazes")
 ALL_ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy", "01bfs", "dp"]
+
+# Data caches for --cache, as (blocks, words per block, blocks per set), LRU.
+# The first is MARS's Data Cache Simulator default (direct mapped, 128 bytes);
+# the second is a 1 KB 4-way set-associative cache.
+CACHES = [(8, 4, 1), (64, 4, 4)]
+# -Djava.awt.headless=true: without it, java can hang on macOS trying to reach
+# the window server when there is none (e.g. under a sandbox or over ssh).
+JAVA = ["java", "-Djava.awt.headless=true"]
 
 
 def cases_for(maze: str, terrain: list[int], algos: list[str]) -> list[tuple[str, int]]:
@@ -161,6 +171,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--runner")
     ap.add_argument("--mazes")
     ap.add_argument("--algos")
+    ap.add_argument("--cache", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
 
@@ -171,7 +182,7 @@ def main(argv: list[str]) -> int:
             print(f"Can't find MARS at {a.mars}. Put Mars4_5.jar in the repo root, "
                   f"set MARS_JAR, or pass --mars.", file=sys.stderr)
             return 2
-        prefix = ["java", "-jar", a.mars]
+        prefix = JAVA + ["-jar", a.mars]
 
     names = sorted(n[:-4] for n in os.listdir(MAZE_DIR) if n.endswith(".bin"))
     if a.mazes:
@@ -180,7 +191,10 @@ def main(argv: list[str]) -> int:
     mazes = {n: read_bin(os.path.join(MAZE_DIR, n + ".bin")) for n in names}
 
     if a.measure:
-        return measure(prefix, mazes, algos)
+        cache_cmd = build_cache_runner(a.mars) if a.cache else None
+        if a.cache and cache_cmd is None:
+            return 2
+        return measure(prefix, mazes, algos, cache_cmd)
 
     failures = 0
     total = 0
@@ -205,35 +219,105 @@ def main(argv: list[str]) -> int:
     print(f"\n{total - failures}/{total} cases match the Python reference")
     try:
         qg_bad = quant_guild_check(mazes, a.verbose)
+    except NotImplementedError:
+        print("Quant Guild cross-check skipped: reference/python/algorithms.py still has stubs")
+        qg_bad = 0
     except Exception as e:  # noqa: BLE001 - their code, their API; report, don't crash
         print(f"Quant Guild cross-check could not run: {type(e).__name__}: {e}")
         qg_bad = 0
     return 1 if failures or qg_bad else 0
 
 
-def measure(prefix, mazes, algos) -> int:
+def build_cache_runner(mars: str) -> list[str] | None:
+    """Compile harness/MarsCache.java against the MARS jar (once) and return the command."""
+    src = os.path.join(ROOT, "harness", "MarsCache.java")
+    out = os.path.join(ROOT, "harness", "build")
+    cls = os.path.join(out, "MarsCache.class")
+    if not os.path.exists(mars):
+        print(f"--cache needs the MARS jar itself: can't find {mars}", file=sys.stderr)
+        return None
+    if not os.path.exists(cls) or os.path.getmtime(cls) < os.path.getmtime(src):
+        p = subprocess.run(["javac", "-nowarn", "-cp", mars, "-d", out, src], capture_output=True, text=True)
+        if p.returncode != 0:
+            print(f"javac failed:\n{p.stdout}{p.stderr}", file=sys.stderr)
+            return None
+    cmd = JAVA + ["-cp", mars + os.pathsep + out, "MarsCache"]
+    for b, w, k in CACHES:
+        cmd += ["-c", f"{b},{w},{k}"]
+    return cmd
+
+
+def run_cache(cmd: list[str], asm: str, args: list[str]) -> tuple[str, int, list[tuple[int, int]]]:
+    """Run under MarsCache -> (program output, instructions, [(accesses, hits) per cache])."""
+    p = subprocess.run(cmd + [asm, "pa"] + args, cwd=ROOT, capture_output=True, text=True, timeout=600)
+    if p.returncode != 0 or "Error in" in p.stdout:
+        raise RuntimeError(f"{' '.join(cmd)} {asm} {args}\n{p.stdout}\n{p.stderr}")
+    caches, instr, keep = [], None, []
+    for line in p.stdout.split("\n"):
+        if line.startswith("cache="):
+            kv = dict(x.split("=", 1) for x in line.split())
+            caches.append((int(kv["accesses"]), int(kv["hits"])))
+        elif line.startswith("instructions="):
+            instr = int(line.split("=", 1)[1])
+        else:
+            keep.append(line)
+    return "\n".join(keep), instr, caches
+
+
+def cache_label(b: int, w: int, k: int) -> str:
+    return f"{b * w * 4}B_{'dm' if k == 1 else f'{k}way'}"
+
+
+def measure(prefix, mazes, algos, cache_cmd=None) -> int:
+    """Instructions (and, with cache_cmd, data cache hit rates) spent searching.
+
+    Every number is (full run) - (base run), so loading the maze and setting up
+    are excluded. For the cache, the base run's accesses and hits are
+    subtracted too; the search starts with whatever setup left in the cache,
+    exactly as it does in the GUI, so the first few accesses can hit or miss
+    on setup's leftovers. With 1000+ cells' worth of accesses that is noise.
+    """
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
     out_path = os.path.join(ROOT, "results", "instructions.csv")
+    labels = [cache_label(*c) for c in CACHES] if cache_cmd else []
     rows = []
     hdr = f"{'maze':9s} {'algorithm':12s} {'status':7s} {'expanded':>8s} {'peak':>5s} " \
           f"{'steps':>5s} {'cost':>5s} {'instr':>9s} {'instr/exp':>9s}"
+    if cache_cmd:
+        hdr += f" {'accesses':>9s}" + "".join(f" {lab:>10s}" for lab in labels)
     print(hdr)
     print("-" * len(hdr))
     for name, (t, s, g) in mazes.items():
         rel = os.path.join("src", "mazes", name + ".bin")
         for algo, moves in cases_for(name, t, algos):
             args = [algo, rel] + (["rd"] if moves else [])
-            out, total = run_mars(prefix, "src/measure.asm", args)
-            _, base = run_mars(prefix, "src/measure.asm", args + ["base"])
+            if cache_cmd:
+                out, total, cf = run_cache(cache_cmd, "src/measure.asm", args)
+                _, base, cb = run_cache(cache_cmd, "src/measure.asm", args + ["base"])
+            else:
+                out, total = run_mars(prefix, "src/measure.asm", args)
+                _, base = run_mars(prefix, "src/measure.asm", args + ["base"])
             sm = parse_trace(out)["summary"]
             instr = total - base
             per = instr / sm["expanded"] if sm["expanded"] else 0
             label = algo + (" rd" if moves else "")
-            print(f"{name:9s} {label:12s} {sm['status']:7s} {sm['expanded']:8d} {sm['peak']:5d} "
-                  f"{sm['steps']:5d} {sm['cost']:5d} {instr:9d} {per:9.1f}")
-            rows.append(dict(maze=name, algorithm=label, status=sm["status"], expanded=sm["expanded"],
-                             peak_frontier=sm["peak"], path_steps=sm["steps"], path_cost=sm["cost"],
-                             search_instructions=instr, instructions_per_expansion=round(per, 1)))
+            line = (f"{name:9s} {label:12s} {sm['status']:7s} {sm['expanded']:8d} {sm['peak']:5d} "
+                    f"{sm['steps']:5d} {sm['cost']:5d} {instr:9d} {per:9.1f}")
+            row = dict(maze=name, algorithm=label, status=sm["status"], expanded=sm["expanded"],
+                       peak_frontier=sm["peak"], path_steps=sm["steps"], path_cost=sm["cost"],
+                       search_instructions=instr, instructions_per_expansion=round(per, 1))
+            if cache_cmd:
+                acc = cf[0][0] - cb[0][0]
+                row["data_accesses"] = acc
+                line += f" {acc:9d}"
+                for lab, (fa, fh), (ba, bh) in zip(labels, cf, cb):
+                    a_, h_ = fa - ba, fh - bh
+                    rate = h_ / a_ if a_ else 0.0
+                    row[f"hit_rate_{lab}"] = round(rate, 4)
+                    row[f"misses_{lab}"] = a_ - h_
+                    line += f" {rate * 100:9.1f}%"
+            print(line)
+            rows.append(row)
     with open(out_path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()

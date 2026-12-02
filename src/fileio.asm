@@ -19,7 +19,7 @@
 fio_csv_name:	.asciiz "results.csv"
 fio_csv_head:	.asciiz "algorithm,moves,status,expanded,peak_frontier,path_steps,path_cost\n"
 fio_score_name:	.asciiz "game_scores.csv"
-fio_score_head:	.asciiz "algorithm,walls_used,cells_expanded,path_steps,score,baseline\n"
+fio_score_head:	.asciiz "algorithm,maze,walls_used,status,expanded,path_steps,score,baseline_expanded,baseline_steps,baseline_score\n"
 fio_s_4way:	.asciiz "4way"
 fio_s_rd:	.asciiz "rightdown"
 fio_s_running:	.asciiz "running"
@@ -28,6 +28,16 @@ fio_s_nopath:	.asciiz "nopath"
 	.align 2
 fio_status_tab:	.word fio_s_running, fio_s_found, fio_s_nopath
 fio_peek:	.space 4
+# One game run for fio_append_score, filled in by the game before the call.
+# Words rather than arguments so this file never names game.asm's or
+# demo.asm's labels: the measurement build includes fileio.asm but not those.
+	.align 2
+fio_g_maze:	.word 0		# address of the maze's name (asciiz, may end in spaces)
+fio_g_walls:	.word 0		# walls the player added
+fio_g_score:	.word 0		# this run's score (0 if it found no path)
+fio_g_bexp:	.word 0		# the round's baseline: cells expanded
+fio_g_bsteps:	.word 0		#   path steps
+fio_g_bscore:	.word 0		#   score
 fio_digits:	.space 12
 fio_line:	.space 256
 	.text
@@ -151,19 +161,16 @@ fio_ar_moves:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# fio_append_score(a0 = walls used, a1 = score, a2 = baseline score) -> v0 = 0 / -1.
-# Appends "algorithm,walls_used,cells_expanded,path_steps,score,baseline" to
-# game_scores.csv (the stump-the-search game logs each new best). Expanded and
-# path steps come from the search's own counters in data.asm; the game's
-# numbers come in as arguments so this file never names game.asm's labels:
-# the measurement build includes fileio.asm but not game.asm.
+# fio_append_score() -> v0 = 0 / -1. Appends one line for the run that just
+# ended to game_scores.csv (the game logs every scored run, blocked ones too):
+#   algorithm,maze,walls_used,status,expanded,path_steps,score,
+#   baseline_expanded,baseline_steps,baseline_score
+# The run's own numbers come from the search's counters (data.asm); the
+# game's come from the fio_g_* words above.
 fio_append_score:
-	addiu	$sp, $sp, -20
-	sw	$ra, 16($sp)
-	sw	$s0, 12($sp)
-	sw	$a0, 8($sp)
-	sw	$a1, 4($sp)
-	sw	$a2, 0($sp)
+	addiu	$sp, $sp, -8
+	sw	$ra, 4($sp)
+	sw	$s0, 0($sp)
 	la	$s0, fio_line
 	la	$a0, fio_score_name
 	la	$a1, fio_score_head
@@ -174,8 +181,20 @@ fio_append_score:
 	jal	fio_cat
 	move	$s0, $v0
 	jal	fio_comma
-	lw	$a0, 8($sp)		# walls used
+	lw	$a0, fio_g_maze		# maze name, without its trailing spaces
+	move	$a1, $s0
+	jal	fio_cat_trim
+	move	$s0, $v0
+	jal	fio_comma
+	lw	$a0, fio_g_walls
 	jal	fio_num
+	jal	fio_comma
+	lw	$t0, srch_status
+	sll	$t0, $t0, 2
+	lw	$a0, fio_status_tab($t0)
+	move	$a1, $s0
+	jal	fio_cat
+	move	$s0, $v0
 	jal	fio_comma
 	lw	$a0, srch_expanded
 	jal	fio_num
@@ -183,16 +202,39 @@ fio_append_score:
 	lw	$a0, path_len
 	jal	fio_num
 	jal	fio_comma
-	lw	$a0, 4($sp)		# score
+	lw	$a0, fio_g_score
 	jal	fio_num
 	jal	fio_comma
-	lw	$a0, 0($sp)		# baseline score
+	lw	$a0, fio_g_bexp
+	jal	fio_num
+	jal	fio_comma
+	lw	$a0, fio_g_bsteps
+	jal	fio_num
+	jal	fio_comma
+	lw	$a0, fio_g_bscore
 	jal	fio_num
 	la	$a0, fio_score_name
 	jal	fio_flush
-	lw	$s0, 12($sp)
-	lw	$ra, 16($sp)
-	addiu	$sp, $sp, 20
+	lw	$s0, 0($sp)
+	lw	$ra, 4($sp)
+	addiu	$sp, $sp, 8
+	jr	$ra
+
+# fio_cat_trim(a0 = string, a1 = dest) -> v0 = dest after the copied text,
+# with trailing spaces dropped (layout names are padded for the panel). Leaf.
+fio_cat_trim:
+	move	$v0, $a1		# v0 = just past the last non-space copied
+fio_ct_loop:
+	lbu	$t0, 0($a0)
+	beqz	$t0, fio_ct_end
+	sb	$t0, 0($a1)
+	addiu	$a0, $a0, 1
+	addiu	$a1, $a1, 1
+	li	$t1, 32
+	beq	$t0, $t1, fio_ct_loop
+	move	$v0, $a1
+	j	fio_ct_loop
+fio_ct_end:
 	jr	$ra
 
 # The helpers below build one line in fio_line. The caller keeps the write
@@ -201,9 +243,12 @@ fio_append_score:
 # fio_head(a0 = file name, a1 = header line): if the file is missing or empty,
 # put the header at the start of the line being built.
 fio_head:
-	addiu	$sp, $sp, -8
-	sw	$ra, 4($sp)
-	sw	$a1, 0($sp)
+	addiu	$sp, $sp, -12
+	sw	$ra, 8($sp)
+	sw	$a1, 4($sp)
+	sw	$a0, 0($sp)
+	jal	fio_touch		# make sure it exists before the read-only open
+	lw	$a0, 0($sp)
 	li	$a1, 0			# try to read one byte
 	li	$a2, 0
 	li	$v0, 13
@@ -221,13 +266,33 @@ fio_head:
 	syscall
 	bgtz	$t1, fio_h_done		# file has data: no header
 fio_h_add:
-	lw	$a0, 0($sp)
+	lw	$a0, 4($sp)
 	move	$a1, $s0
 	jal	fio_cat
 	move	$s0, $v0
 fio_h_done:
-	lw	$ra, 4($sp)
-	addiu	$sp, $sp, 8
+	lw	$ra, 8($sp)
+	addiu	$sp, $sp, 12
+	jr	$ra
+
+# fio_touch(a0 = path): create the file if it's missing (an empty file),
+# leave it unchanged if it exists. Leaf.
+# Why: MARS 4.5 adds a name to its open-file table BEFORE it tries the open,
+# and when a read-only open fails (no such file) it never takes the name out.
+# Every later open of that name, for reading or writing, then fails as
+# "already open" until the program restarts, so the file could never be
+# created. Opening for append (flags 9) creates a missing file instead of
+# failing, so the read-only open after a fio_touch can't fail that way.
+fio_touch:
+	li	$a1, 9			# write, create, append: never truncates
+	li	$a2, 0
+	li	$v0, 13
+	syscall
+	bltz	$v0, fio_t_done		# can't create it (no such folder): nothing to do
+	move	$a0, $v0
+	li	$v0, 16
+	syscall
+fio_t_done:
 	jr	$ra
 
 # fio_num(a0 = value >= 0): append its digits at s0.

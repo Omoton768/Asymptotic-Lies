@@ -25,7 +25,7 @@
 	.align 2
 gm_on:		.word 0		# 1 = a round is in progress
 gm_left:	.word GAME_WALLS	# walls the player can still place
-gm_base:	.word 0		# baseline: cells expanded on the original maze
+gm_base:	.word 0		# baseline score (gm_score of the run on the original maze)
 gm_last:	.word -1	# last run's score; -1 = no run yet, -2 = goal blocked
 gm_best:	.word 0		# best score this round
 gm_high:	.word 0		# high score: best of every round since the program started
@@ -125,10 +125,12 @@ gm_score:
 	jr	$ra
 
 # gm_finished(): a run just ended during a round. Score it, keep the best,
-# and log each new best to game_scores.csv.
+# and log it to game_scores.csv (every run, so the file shows how much the
+# player's walls changed the search's work; see results/README.md).
 gm_finished:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
+	li	$t2, 0			# a blocked run scores nothing
 	lw	$t0, srch_status
 	li	$t1, ST_FOUND
 	bne	$t0, $t1, gm_f_blocked
@@ -137,24 +139,33 @@ gm_finished:
 	sw	$t2, gm_last
 	lw	$t3, gm_best
 	slt	$t4, $t3, $t2
-	beqz	$t4, gm_f_show
-	sw	$t2, gm_best		# new best for this round: write it down
+	beqz	$t4, gm_f_log
+	sw	$t2, gm_best		# new best for this round
 	lw	$t6, gm_high
 	slt	$t7, $t6, $t2
 	beqz	$t7, gm_f_log
 	sw	$t2, gm_high		# and maybe a new high score
-gm_f_log:
-	li	$a0, GAME_WALLS
-	lw	$t5, gm_left
-	subu	$a0, $a0, $t5		# walls used
-	move	$a1, $t2
-	lw	$a2, gm_base
-	jal	fio_append_score
-	j	gm_f_show
+	j	gm_f_log
 gm_f_blocked:
 	li	$t0, -2			# no path: doesn't count
 	sw	$t0, gm_last
-gm_f_show:
+gm_f_log:
+	sw	$t2, fio_g_score
+	li	$t0, GAME_WALLS
+	lw	$t1, gm_left
+	subu	$t0, $t0, $t1
+	sw	$t0, fio_g_walls	# walls used
+	lw	$t0, gm_base
+	sw	$t0, fio_g_bscore
+	lw	$t0, demo_pin_exp	# the baseline run is the pinned one
+	sw	$t0, fio_g_bexp
+	lw	$t0, demo_pin_steps
+	sw	$t0, fio_g_bsteps
+	lw	$t0, demo_layout
+	sll	$t0, $t0, 2
+	lw	$t0, demo_layout_names($t0)
+	sw	$t0, fio_g_maze
+	jal	fio_append_score
 	jal	st_draw_game
 	lw	$ra, 0($sp)
 	addiu	$sp, $sp, 4
