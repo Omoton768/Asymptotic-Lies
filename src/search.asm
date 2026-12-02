@@ -1,49 +1,27 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# search.asm: search_init, search_step, path reconstruction.
-# Module rules: prefix every label with srch_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
-# (Exceptions to the prefix, kept from the plan: algo_select, run_init,
-# search_init, search_step, the public entry points.)
+# search.asm
 #
-# search_step: one expansion per call. $v0 = running / found / no path.
-# Matches the Python reference: neighbor order up, down, left, right;
-# cost = weight of entering a cell; goal test when a cell is expanded.
+# One search loop for BFS, DFS, Dijkstra, A*, Greedy and 0-1 BFS, plus path
+# reconstruction. Like the Python reference: neighbors up, down, left, right;
+# a step costs the weight of the cell entered; the goal test is on expansion.
 #
-# ONE loop runs every algorithm. What changes per algorithm is a row of
-# algo_table below, copied into data.asm's srch_* words by search_init:
+# Loop invariant:
+#   closed[c] = 1     c was expanded and is never expanded again
+#   gscore[c] < INF   c was reached; its parent links lead back to the start
+#   srch_frcount      frontier entries, stale duplicates included
 #
-#   frontier   queue (BFS), stack (DFS), heap (Dijkstra, A*, Greedy), deque (0-1 BFS),
-#              called through srch_pushfn / srch_popfn with jalr, so every
-#              algorithm pays the same dispatch cost
-#   step cost  (terrain & cmask) + cadd: BFS 1 (counts hops), DFS 0, others terrain
-#   priority   (g & gmask) + Manhattan if hmul: Dijkstra g, A* g + h, Greedy h
-#   always     DFS only: push a seen cell again even if its g didn't improve
-#
-# Why DFS uses step cost 0: with every step free, "new g < old g" is true only
-# the first time a cell is seen (INF -> 0), so its parent is never overwritten,
-# while always = 1 still pushes it again. That is exactly the reference DFS:
-# mark visited when POPPED, keep the first parent (came_from.setdefault).
-# Why BFS uses step cost 1: FIFO pops cells in order of hop count, so the first
-# time a cell is seen is also its cheapest, and no cell is pushed twice. That is
-# exactly the reference BFS: mark visited when PUSHED.
-#
-# The search loop invariant (all algorithms):
-#   closed[c] = 1    c has been expanded; never expanded again
-#   gscore[c] < INF  c has been reached; parent[c] is the cell it was reached
-#                    from, so parent links always lead back to the start
-#   srch_frcount     entries in the frontier (stale duplicates included)
+# Labels start with srch_ (all files share one namespace), except algo_table and
+# the entry points. The .data section must end in .text, or code after the
+# .include silently goes into .data.
 
 	.data
-# One 16-word row per algorithm, columns at the D_* offsets in consts.asm.
-# FR_DIJ_*, FR_GRD_*, DP_INIT and DP_STEP are .eqv names chosen by the build
-# (build_demo.asm, or a variant_*.asm for the measurement builds), so a build
-# can swap a frontier or the DP sweep without touching this table.
-# -1 is written 0xFFFFFFFF here: MARS reads "-" right after a label as a
-# subtraction, so ".word heap_pop, -1" fails to assemble.
+# One 16-word row per algorithm id, columns at the D_* offsets in consts.asm.
+# DFS steps cost 0, so g improves only the first time a cell is seen and its
+# first parent sticks; always = 1 still re-pushes it, like the reference DFS.
+# FR_* and DP_* are .eqv names set by the build.
+# Masks are 0xFFFFFFFF, not -1: MARS reads "-" after a label as a subtraction.
 algo_table:
 #	  run_init     run_step     fr_init    fr_push    fr_pop    cmask       cadd gmask       hflag always name         arg
 	.word search_init, search_step, q_init,    q_push,    q_pop,    0,          1,   0,          0,    0,     srch_n_bfs,  srch_a_bfs,  0, 0, 0, 0
@@ -74,7 +52,7 @@ algo_select:
 	sw	$a0, srch_algo
 	jr	$ra
 
-# srch_desc() -> v0 = address of the selected algorithm's algo_table row. Leaf.
+# srch_desc(): v0 = address of srch_algo's algo_table row (leaf, clobbers t0).
 srch_desc:
 	lw	$v0, srch_algo
 	sll	$v0, $v0, 6		# 64 bytes per row
@@ -92,11 +70,10 @@ run_init:
 	lw	$t1, D_RUNSTEP($t0)
 	sw	$t1, srch_stepfn
 	lw	$t1, D_RUNINIT($t0)
-	jr	$t1			# tail call: the init routine returns to our caller
+	jr	$t1			# tail call: init returns to our caller
 
-# srch_reset(): shared by search_init and dp_init. Leaf.
-#   wall border, gscore = INF, parent = -1, closed = 0, counters = 0,
-#   neighbor offsets for srch_moves, goal row/col, smallest open weight.
+# srch_reset(): setup shared by search_init and dp_init (leaf, clobbers t0-t9):
+# wall border, cell arrays, counters, neighbor offsets, goal row/col, srch_minw.
 srch_reset:
 	li	$t0, WALL
 	la	$t1, terrain
@@ -181,7 +158,7 @@ srch_r_goal:
 	sw	$t1, srch_goalc
 	jr	$ra
 
-# srch_manhattan(a0 = cell) -> v0 = |row - goal row| + |col - goal col|. Leaf.
+# srch_manhattan(a0 = cell): v0 = Manhattan distance to goal (leaf, clobbers t8, t9).
 srch_manhattan:
 	sra	$t8, $a0, 5
 	lw	$t9, srch_goalr
@@ -215,9 +192,8 @@ search_init:
 	sw	$t0, srch_always
 	jal	srch_reset
 
-	# heuristic: hflag 1 = always (Greedy), 2 = only when admissible (A*).
-	# Manhattan never overestimates when every step costs at least 1; with
-	# 0-cost cells it could, so A* falls back to plain Dijkstra there.
+	# hmul = 1 if hflag is 1 (Greedy), or 2 (A*) and srch_minw > 0: with 0-cost
+	# cells Manhattan can overestimate, so A* falls back to plain Dijkstra.
 	lw	$t0, D_HFLAG($s0)
 	li	$t1, 0
 	beqz	$t0, srch_i_hset
@@ -266,10 +242,9 @@ srch_i_done:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# search_step(): pop one cell, expand it. -> v0 = ST_RUNNING / ST_FOUND / ST_NOPATH.
-# Registers kept across calls:
-#   s0 cur   s1 g(cur)   s2 -> next neighbor offset   s3 neighbors left
-#   s4 n     s5 cmask    s6 cadd                      s7 always
+# search_step(): pop and expand one cell. v0 = ST_RUNNING, ST_FOUND or ST_NOPATH.
+#   s0 cur   s1 g(cur)   s2 next offset (pointer)   s3 offsets left
+#   s4 n     s5 cmask    s6 cadd                    s7 always
 search_step:
 	addiu	$sp, $sp, -36
 	sw	$ra, 32($sp)
@@ -293,7 +268,7 @@ srch_s_pop:
 	addiu	$t0, $t0, -1
 	sw	$t0, srch_frcount
 	lbu	$t1, closed($v0)
-	bnez	$t1, srch_s_pop		# stale duplicate: already expanded, skip
+	bnez	$t1, srch_s_pop		# stale duplicate: skip
 	move	$s0, $v0
 
 	li	$t1, 1			# expand cur
@@ -321,9 +296,9 @@ srch_s_nbr:
 	bltz	$t2, srch_s_next	# wall
 	COUNT	(srch_scans)		# a move between two open cells: at most E
 	lbu	$t3, closed($s4)
-	bnez	$t3, srch_s_next	# already expanded
+	bnez	$t3, srch_s_next
 	and	$t2, $t2, $s5
-	addu	$t2, $t2, $s6		# t2 = step cost for this algorithm
+	addu	$t2, $t2, $s6		# t2 = step cost
 	addu	$t4, $s1, $t2		# t4 = new g
 	lw	$t5, gscore($t1)
 	slt	$t6, $t4, $t5
@@ -359,7 +334,7 @@ srch_s_prio:
 	lw	$t1, srch_frmax
 	slt	$t2, $t1, $t0
 	beqz	$t2, srch_s_draw
-	sw	$t0, srch_frmax		# new peak
+	sw	$t0, srch_frmax
 srch_s_draw:
 	DRAW_STATE ($s4)
 srch_s_next:
@@ -391,8 +366,8 @@ srch_s_return:
 	addiu	$sp, $sp, 36
 	jr	$ra
 
-# srch_build_path(): follow parent links from the goal back to the start,
-# marking each cell closed = 2 (drawn gold) and totalling moves and cost.
+# srch_build_path(): walk parent links from the goal to the start, marking each
+# cell closed = 2 (drawn gold). Sets path_len and path_cost.
 srch_build_path:
 	addiu	$sp, $sp, -16
 	sw	$ra, 12($sp)
@@ -424,18 +399,9 @@ srch_b_done:
 	addiu	$sp, $sp, 16
 	jr	$ra
 
-# srch_graph(): count the maze's size for the complexity bound, after
-# run_init (so the border is wall and the move set is chosen). Leaf.
-#   graph_v  open cells
-#   graph_e  moves from an open cell to an open neighbor, using the active
-#            neighbor offsets (4-way: each open pair counts twice, once per
-#            direction; right/down: once). A search scans each of these at
-#            most once, when it expands the cell the move starts from.
-#   graph_h  floor(log2(E + 1)): a heap never holds more than E + 1 entries
-#            (the start plus one push per scanned move), so no push or pop
-#            moves an entry more than this many levels.
-#   graph_r  cells in the rectangle from start to goal (0 if the goal isn't
-#            right of and below the start): the DP sweep visits exactly these.
+# srch_graph(): fill graph_v, graph_e, graph_h and graph_r for the complexity
+# bound (leaf, clobbers t0-t9). Call it after run_init, which walls the border
+# and picks the moves. E counts directed moves: 4-way counts each open pair twice.
 srch_graph:
 	li	$t0, 0			# V
 	li	$t1, 0			# E
@@ -491,8 +457,7 @@ srch_g_r:
 	jr	$ra
 
 # srch_print_path(): print "p <cell>" per path cell, start to goal (trace build).
-# Walks goal -> start into fr_buf (free once the search is over), then prints
-# backwards. Leaf.
+# Reverses the walk in fr_buf, free after the search (leaf, clobbers t0-t6, a0, v0).
 srch_print_path:
 	lw	$t0, srch_status
 	li	$t1, ST_FOUND

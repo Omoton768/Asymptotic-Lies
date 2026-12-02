@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Canvas submission zip (source, docs, README, results) from the last commit.
+# make_zip.sh: builds the Canvas submission zip of the repo as of the last commit.
 #   scripts/make_zip.sh [out.zip]
 set -eu
 cd "$(dirname "$0")/.."

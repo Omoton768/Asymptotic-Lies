@@ -1,20 +1,14 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# fileio.asm: file I/O (syscalls 13-16).
-# Module rules: prefix every label with fio_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
-#
+# fileio.asm: maze .bin load and save, plus the CSV logs (syscalls 13-16).
 # Relative paths resolve from the folder MARS was launched from, not this file's.
-# Check for fd < 0. Maze .bin = raw little-endian words. Load/save maze, write results.
 #
-# .bin layout (MAZE_BYTES = 4104): terrain[0..1023], start, goal, as 32-bit
-# little-endian words. That is exactly the in-memory layout of terrain,
-# maze_start, maze_goal (the maze .asm declares them back to back), so a save
-# is one write and a load is one read plus a copy.
+# A .bin is MAZE_BYTES of little-endian words: terrain[0..1023], start, goal.
+# The maze .asm declares them back to back in that order, so a save is one write.
 
+# Private data only. The section must end in .text, or the code after this
+# file's .include lands in the data segment with no error.
 	.data
 fio_csv_name:	.asciiz "results.csv"
 fio_csv_head:	.asciiz "algorithm,moves,status,expanded,peak_frontier,path_steps,path_cost\n"
@@ -26,17 +20,15 @@ fio_s_running:	.asciiz "running"
 fio_s_found:	.asciiz "found"
 fio_s_nopath:	.asciiz "nopath"
 	.align 2
-fio_status_tab:	.word fio_s_running, fio_s_found, fio_s_nopath
+fio_status_tab:	.word fio_s_running, fio_s_found, fio_s_nopath	# indexed by ST_* value
 fio_peek:	.space 4
-# One game run for fio_append_score, filled in by the game before the call.
-# Words rather than arguments so this file never names game.asm's or
-# demo.asm's labels: the measurement build includes fileio.asm but not those.
+# Set by the game before it calls fio_append_score. They're declared here so
+# this file names no game or demo label: the measurement build has neither.
 	.align 2
 fio_g_maze:	.word 0		# address of the maze's name (asciiz, may end in spaces)
 fio_g_walls:	.word 0		# walls the player added
-fio_g_work:	.word 0		# this run's work: expanded + 2 per path step
-fio_g_score:	.word 0		# its score: work - baseline work (negative if the walls
-				# made the search easier); 0x80000001 = blocked, logged empty
+fio_g_work:	.word 0		# this run's work
+fio_g_score:	.word 0		# work - baseline work (may be negative), or GM_BLOCKED
 fio_g_bexp:	.word 0		# the round's baseline: cells expanded
 fio_g_bsteps:	.word 0		#   path steps
 fio_g_bwork:	.word 0		#   work
@@ -44,7 +36,7 @@ fio_digits:	.space 12
 fio_line:	.space 256
 	.text
 
-# fio_load_maze(a0 = path) -> v0 = 0 loaded, -1 failed (maze unchanged). Leaf.
+# fio_load_maze(a0 = path): v0 = 0 loaded, or -1 failed (maze unchanged). Leaf.
 # Reads into fr_buf first so a short or bad file can't half-overwrite the maze.
 fio_load_maze:
 	li	$a1, 0			# flags 0: read only
@@ -86,7 +78,7 @@ fio_fail:
 	li	$v0, -1
 	jr	$ra
 
-# fio_save_maze(a0 = path) -> v0 = 0 saved, -1 failed. Leaf.
+# fio_save_maze(a0 = path): v0 = 0 saved, or -1 failed. Leaf.
 fio_save_maze:
 	li	$a1, 1			# flags 1: write, create / truncate
 	li	$a2, 0
@@ -108,14 +100,13 @@ fio_save_maze:
 	li	$v0, 0
 	jr	$ra
 
-# fio_append_result() -> v0 = 0 ok, -1 failed.
-# Appends one CSV line for the current run to results.csv (header first if the
-# file is new): algorithm,moves,status,expanded,peak_frontier,path_steps,path_cost
+# fio_append_result(): append the current run to results.csv (header first if
+# the file is new). v0 = 0 ok, or -1 failed.
 fio_append_result:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
 	sw	$s0, 0($sp)
-	la	$s0, fio_line		# s0 = write position in the line buffer
+	la	$s0, fio_line		# s0 = write position
 	la	$a0, fio_csv_name
 	la	$a1, fio_csv_head
 	jal	fio_head
@@ -163,12 +154,8 @@ fio_ar_moves:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# fio_append_score() -> v0 = 0 / -1. Appends one line for the run that just
-# ended to game_scores.csv (the game logs every scored run, blocked ones too):
-#   algorithm,maze,walls_used,status,expanded,path_steps,work,score,
-#   baseline_expanded,baseline_steps,baseline_work
-# The run's own numbers come from the search's counters (data.asm); the
-# game's come from the fio_g_* words above.
+# fio_append_score(): append the run that just ended to game_scores.csv, from
+# the search's counters and the fio_g_* words. v0 = 0 ok, or -1 failed.
 fio_append_score:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -183,7 +170,7 @@ fio_append_score:
 	jal	fio_cat
 	move	$s0, $v0
 	jal	fio_comma
-	lw	$a0, fio_g_maze		# maze name, without its trailing spaces
+	lw	$a0, fio_g_maze
 	move	$a1, $s0
 	jal	fio_cat_trim
 	move	$s0, $v0
@@ -228,8 +215,8 @@ fio_as_noscore:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# fio_cat_trim(a0 = string, a1 = dest) -> v0 = dest after the copied text,
-# with trailing spaces dropped (layout names are padded for the panel). Leaf.
+# fio_cat_trim(a0 = string, a1 = dest): fio_cat, minus trailing spaces (layout
+# names are padded for the panel). v0 = dest just past the last non-space. Leaf.
 fio_cat_trim:
 	move	$v0, $a1		# v0 = just past the last non-space copied
 fio_ct_loop:
@@ -245,11 +232,11 @@ fio_ct_loop:
 fio_ct_end:
 	jr	$ra
 
-# The helpers below build one line in fio_line. The caller keeps the write
-# position in $s0 and they advance it (that's why they may change $s0).
+# fio_head, fio_num, fio_comma and fio_flush write at $s0, the caller's
+# position in fio_line, and advance it.
 
 # fio_head(a0 = file name, a1 = header line): if the file is missing or empty,
-# put the header at the start of the line being built.
+# put the header at s0.
 fio_head:
 	addiu	$sp, $sp, -12
 	sw	$ra, 8($sp)
@@ -283,20 +270,15 @@ fio_h_done:
 	addiu	$sp, $sp, 12
 	jr	$ra
 
-# fio_touch(a0 = path): create the file if it's missing (an empty file),
-# leave it unchanged if it exists. Leaf.
-# Why: MARS 4.5 adds a name to its open-file table BEFORE it tries the open,
-# and when a read-only open fails (no such file) it never takes the name out.
-# Every later open of that name, for reading or writing, then fails as
-# "already open" until the program restarts, so the file could never be
-# created. Opening for append (flags 9) creates a missing file instead of
-# failing, so the read-only open after a fio_touch can't fail that way.
+# fio_touch(a0 = path): create the file, empty, if it's missing. Leaf.
+# MARS 4.5 bug: once a read-only open fails, every later open of that name
+# fails until the program restarts. An append open (flags 9) creates the file.
 fio_touch:
 	li	$a1, 9			# write, create, append: never truncates
 	li	$a2, 0
 	li	$v0, 13
 	syscall
-	bltz	$v0, fio_t_done		# can't create it (no such folder): nothing to do
+	bltz	$v0, fio_t_done		# no such folder: nothing to do
 	move	$a0, $v0
 	li	$v0, 16
 	syscall
@@ -320,8 +302,8 @@ fio_n_pos:
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-# fio_flush(a0 = file name) -> v0 = 0 / -1: end the line with '\n' and append
-# fio_line..s0 to the file (created if needed). Leaf.
+# fio_flush(a0 = file name): end the line with '\n' and append fio_line up to
+# s0 to the file, creating it if needed. v0 = 0 ok, or -1 failed. Leaf.
 fio_flush:
 	li	$t0, 10			# '\n'
 	sb	$t0, 0($s0)
@@ -346,15 +328,15 @@ fio_fl_fail:
 	li	$v0, -1
 	jr	$ra
 
-# fio_comma(): append ',' at s0 (caller's write position). Only for
-# fio_append_result, which keeps its position in $s0.
+# fio_comma(): append ',' at s0. Leaf.
 fio_comma:
 	li	$t0, 44			# ','
 	sb	$t0, 0($s0)
 	addiu	$s0, $s0, 1
 	jr	$ra
 
-# fio_cat(a0 = string, a1 = dest) -> v0 = dest after the copied text (no NUL). Leaf.
+# fio_cat(a0 = string, a1 = dest): copy it without the NUL. v0 = dest just
+# past the copy. Leaf.
 fio_cat:
 	lbu	$t0, 0($a0)
 	beqz	$t0, fio_cat_end
@@ -366,9 +348,8 @@ fio_cat_end:
 	move	$v0, $a1
 	jr	$ra
 
-# fio_itoa(a0 = value >= 0, a1 = dest) -> v0 = dest after the digits. Leaf.
-# Digits come out lowest first, so build them backwards in fio_digits,
-# then copy them forwards.
+# fio_itoa(a0 = value >= 0, a1 = dest): write it in decimal; v0 = dest past
+# the digits. Leaf. Digits are built backwards in fio_digits, then copied.
 fio_itoa:
 	la	$t0, fio_digits
 	addiu	$t0, $t0, 11		# t0 = last byte of the scratch area

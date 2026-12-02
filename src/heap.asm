@@ -1,31 +1,20 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# heap.asm: binary min-heap (Dijkstra, A* and Greedy frontier), array-backed,
-# lazy deletion.
-# Module rules: prefix every label with heap_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
+# heap.asm
 #
-# Buffer lives in data.asm: fr_buf holds 8-byte entries, entry i at
-# fr_buf + 8*i = (key, cell). heap_size = number of entries.
+# Binary min-heap, the frontier for Dijkstra, A* and Greedy.
+# Labels start with heap_ (all files share one namespace). A .data section here
+# must end in .text, or code after the .include silently goes into .data.
 #
-#   key = (priority << 12) | seq
-#
-# seq counts pushes, so two entries with the same priority come out in the
-# order they went in. That is exactly Python's heapq on (priority, counter,
-# cell) tuples, so pop order matches the reference. Every key is unique, so
-# any correct heap pops in the same order.
-#
-# Heap property: key[parent(i)] <= key[i], parent(i) = (i-1)/2,
-# children 2i+1 and 2i+2. It promises the smallest key is at index 0; it does
-# NOT keep siblings or levels sorted.
-#
-# Lazy deletion: when a cell's g improves we just push it again. The old entry
-# stays in the heap; when it is popped later the search sees the cell is
-# already closed and skips it. Cheaper than finding and fixing the old entry.
-# Interface: see queue.asm. Leaves; clobber $t0-$t9 (and $v0 for pop).
+# Entry i is (key, cell), 8 bytes at fr_buf + 8*i (data.asm); heap_size counts
+# entries. key = (priority << 12) | seq, where seq counts pushes (under 4096
+# per search), so equal priorities pop first-in-first-out, as in the Python
+# reference. Keys are unique, so any correct heap pops in the same order.
+# Heap property: key[(i-1)/2] <= key[i] for every i > 0.
+# Lazy deletion: a cell is pushed again when its g improves, and the search
+# skips the stale entry when it is popped.
+# Interface: see queue.asm. The routines are leaves and clobber $t0-$t9.
 
 	.text
 
@@ -41,7 +30,7 @@ heap_push:
 	or	$t1, $t1, $t0		# t1 = key
 	addiu	$t0, $t0, 1
 	sw	$t0, heap_seq
-	lw	$t2, heap_size		# t2 = i = the new slot
+	lw	$t2, heap_size		# t2 = i, the new slot
 	addiu	$t3, $t2, 1
 	sw	$t3, heap_size
 	la	$t9, fr_buf
@@ -53,8 +42,8 @@ heap_up:
 	addu	$t4, $t4, $t9		# t4 = &entry[p]
 	lw	$t5, 0($t4)		# key[p]
 	sltu	$t6, $t1, $t5
-	beqz	$t6, heap_place		# parent <= new key: heap property holds
-	COUNT	(srch_sifts)		# the entry moves up one level
+	beqz	$t6, heap_place		# parent <= key: done
+	COUNT	(srch_sifts)
 	sll	$t7, $t2, 3
 	addu	$t7, $t7, $t9		# t7 = &entry[i]
 	sw	$t5, 0($t7)		# move the parent down into the hole
@@ -69,13 +58,13 @@ heap_place:
 	sw	$a0, 4($t7)
 	jr	$ra
 
-# heap_pop() -> v0 = cell with the smallest key, or -1 if empty.
+# heap_pop(): v0 = cell with the smallest key, or -1 if empty.
 # Take the root, move the last entry into the hole and sift it down.
 heap_pop:
 	lw	$t0, heap_size
 	beqz	$t0, heap_empty
 	la	$t9, fr_buf
-	lw	$v0, 4($t9)		# the answer: root's cell
+	lw	$v0, 4($t9)		# v0 = root's cell
 	addiu	$t0, $t0, -1		# t0 = n = entries left
 	sw	$t0, heap_size
 	beqz	$t0, heap_done		# that was the only entry
@@ -104,7 +93,7 @@ heap_down:
 heap_cmp:
 	sltu	$t8, $t7, $t2
 	beqz	$t8, heap_settle	# smaller child >= last key: stop here
-	COUNT	(srch_sifts)		# the entry moves down one level
+	COUNT	(srch_sifts)
 	sll	$t1, $t4, 3
 	addu	$t1, $t1, $t9		# &entry[i]
 	sw	$t7, 0($t1)		# move the child up into the hole

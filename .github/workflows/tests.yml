@@ -1,5 +1,4 @@
-# Runs every test on every push: the 54 correctness checks, every optimization rung (also on the
-# saved worst-case mazes and random stress mazes), and the game itself played in MARS.
+# tests.yml: runs scripts/test_all.sh --full on every push and pull request.
 name: tests
 on:
   push:

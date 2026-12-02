@@ -2,8 +2,8 @@
 
   python3 harness/stress_mazes.py DIR [COUNT] [SEED]
 
-Open grids with random walls and weights (lots of ties, long frontiers, many pushes), random
-start and goal, every one solvable. Same seed, same mazes.
+Open grids with random walls and weights (lots of ties, long frontiers, many pushes) and a
+random start and goal. Every maze is solvable, and the same seed gives the same mazes.
 """
 import os
 import random

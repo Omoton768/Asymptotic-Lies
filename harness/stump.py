@@ -1,21 +1,15 @@
 """Stump the search, played by a greedy adversary: how much worse can 30 walls make each algorithm?
 
-  python3 harness/stump.py              all of ALGOS on every maze -> results/stump.csv
-  python3 harness/stump.py --save-mazes [DIR]   also keep each worst-case maze as DIR/<maze>_<algo>.bin
-                                        (default src/mazes/stumped), for compare.py --mazedir DIR
-  python3 harness/stump.py --verify     also re-run each final maze in MARS (src/trace.asm)
+  python3 harness/stump.py                     all of ALGOS on every maze, writes results/stump.csv
+  python3 harness/stump.py --save-mazes [DIR]  also save each final maze as DIR/<maze>_<algo>.bin
+                                               (default src/mazes/stumped, for compare.py --mazedir)
+  python3 harness/stump.py --verify            also re-run each final maze in MARS (src/trace.asm)
 
-Big-O is a worst-case bound; the game asks players to build worst cases. This plays the
-game the greedy way: add one wall at a time, each time the wall that raises the game's
-score the most (the run's work, expanded + 2 x path steps, minus the baseline's work),
-keeping the goal reachable, using the same rules as game.asm (only cells that were open, never the start or goal, at most 30).
-Greedy isn't optimal, so these are lower bounds on how stumpable each algorithm is.
-Candidates each round are the cells the current search expanded (a wall anywhere else
-can't change what it does until it reaches that cell... except by blocking it, which
-only shrinks the search).
-
-The search is harness/ref_search.py, which matches the MIPS cell for cell
-(compare.py), and --verify checks the final mazes in MARS anyway.
+Adds one wall at a time, always the one that raises the game score the most, under game.asm's
+rules (open cells only, never the start or goal, at most 30, goal still reachable). Greedy
+isn't optimal, so these are lower bounds. Only cells the current search expanded are tried,
+since a wall anywhere else can't change the search before it reaches that cell.
+The search is ref_search.py, which compare.py checks against the MIPS cell for cell.
 """
 from __future__ import annotations
 

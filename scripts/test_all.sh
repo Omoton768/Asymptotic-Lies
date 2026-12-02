@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs every test. Used by the GitHub Actions workflow and the optional pre-push hook.
+# test_all.sh: runs every test. The GitHub Actions workflow and the pre-push hook call it.
 #
-#   scripts/test_all.sh           quick: every build, the baseline and every rung on the 7 mazes, the game (quick)
-#   scripts/test_all.sh --full    also the saved worst-case mazes, random stress mazes and the full game suite
+# Quick by default: every build, the baseline and every rung on the 7 mazes, quick game tests.
+# --full adds the saved worst-case mazes, random stress mazes and the full game suite.
 #
 # Needs java 11+ and python 3.9+ on the PATH, and MARS in ./Mars4_5.jar or $MARS_JAR.
 set -u
@@ -31,9 +31,11 @@ run() {   # run NAME COMMAND...: log the output, print one line
 echo "== every build assembles"
 for f in src/*.asm src/tests/*.asm; do
     case "$f" in
+        src/measure_main.asm) continue ;;   # the shared body the measure/trace files include
         src/demo.asm|src/measure*.asm|src/trace*.asm|src/tests/*.asm) ;;
         *) continue ;;
     esac
+    # MARS exits 0 even when assembly fails, so check its output for "error".
     out=$(cd "$(dirname "$f")" && java -Djava.awt.headless=true -jar "$MARS_JAR" a "$(basename "$f")" 2>&1)
     if echo "$out" | grep -qi "error"; then echo "  FAIL  $f"; echo "$out" | head -20; FAIL=1; fi
 done
@@ -61,6 +63,7 @@ done | xargs -P "$JOBS" -I{} bash -c '
         echo "  FAIL  $name"; grep -E "FAIL|failed|GUARD" "'"$LOG"'/$name.log" | head -10 | sed "s/^/        /"
         touch "'"$LOG"'/failed"
     fi' _ {}
+# The xargs jobs run in child shells and can't set FAIL, so a failure leaves a marker file.
 [ -f "$LOG/failed" ] && FAIL=1
 
 echo "== the game, played in MARS"

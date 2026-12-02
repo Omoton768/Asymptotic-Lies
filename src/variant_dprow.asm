@@ -1,10 +1,8 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# variant_dprow.asm: which data layout and frontiers a measurement build uses. Only .eqv
-# lines, so it emits nothing. Include it right after the build_*.asm file.
-# This one: the baseline, except the right/down DP uses the rolling-row sweep (dp_rolling.asm),
-# to measure that one change on its own.
+# variant_dprow.asm: .eqv choices for the baseline plus the rolling-row DP
+# (dp_rolling.asm) and nothing else, to measure that change on its own.
 
 .eqv DATA_PAD		0
 .eqv FR_DIJ_INIT	heap_init

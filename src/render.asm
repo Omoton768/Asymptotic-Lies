@@ -1,51 +1,34 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# render.asm: everything that knows about pixels.
-# Module rules: prefix every label with rend_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
+# render.asm
 #
-# Display: 512x512 pixels, 1x1 units, one word (0x00RRGGBB) per pixel, row-major
-# from imageBuffer = 0x10010000. One pixel row is 512*4 = 2048 bytes.
-# A grid cell is an 11x11 pixel block: we paint the top-left 10x10 and leave a
-# 1-pixel black line on its right and bottom, so the 32x32 grid fills the
-# top-left 352x352. The rest is the panel (stats.asm): a 160-pixel column on
-# the right and a 160-pixel strip along the bottom. A 96x96 mini map of the
-# round's baseline run sits at (358, 410), 3x3 pixels per cell.
+# Draws the grid, the cursor, the mini map and the panel background, always from
+# the state arrays (never by reading pixels back). Labels start with rend_ since
+# included files share one namespace. The .data section must end in .text, or
+# the code after this file's .include lands in the data segment with no error.
 #
-#   top-left pixel of cell i = imageBuffer + row*11*2048 + col*11*4
-#                            = imageBuffer + row*CELL_ROW_BYTES + col*CELL_COL_BYTES
-#   with row = i >> 5, col = i & 31
-#
-# Never read the framebuffer to find out state. Redraw from the state arrays.
-#
-# Every pixel store makes MARS's Bitmap Display repaint, so redrawing all 1024
-# cells (147,456 stores) on every reset or algorithm switch would bog MARS down.
-# rend_cell therefore remembers the color it last drew in each cell
-# (rend_shown, one word per cell; rend_shown_r for the mini map) and skips
-# cells that already show the right color. That is our own record of what we
-# drew, not a read of the framebuffer. 0 means "unknown": no cell color is 0,
-# so at startup every cell gets drawn once. If you press Reset on the Bitmap
-# Display while the demo runs, Assemble and Run again to repaint everything.
+# Bitmap Display: 512x512, 1x1 units, base 0x10010000 (imageBuffer), 2048 bytes
+# per pixel row. The grid fills the top-left 352x352 and the panel the rest.
+# A cell is 11x11: a painted 10x10 plus a black line on its right and bottom.
 
 	.data
-# Cell colors by state, indexed by terrain weight 0..9 (heavier = browner).
-# Base colors match the Quant Guild reference: unvisited slate, frontier teal,
-# expanded indigo. Weight 0 (0-1 grids only) is tinted pale blue.
+# Cell colors by state, indexed by terrain weight 0..9 (heavier is browner).
 rend_pal_open:	 .word 0x60778F, 0x2E3952, 0x3F4150, 0x47464F, 0x4F4A4E, 0x584E4D, 0x60524C, 0x68574B, 0x715B4A, 0x795F49
 rend_pal_front:	 .word 0x60D7C4, 0x2ECCA4, 0x3FBD95, 0x47B58D, 0x4FAE86, 0x58A67E, 0x609F77, 0x68976F, 0x719068, 0x798860
 rend_pal_closed: .word 0x7A94CC, 0x5665B0, 0x60669F, 0x656797, 0x6A688E, 0x706986, 0x75697D, 0x7A6A75, 0x7F6B6C, 0x846B64
-rend_mark:	.word 0		# 0, or the address of a saved terrain copy: walls that are
-				# open there are drawn in COL_MYWALL (the game's added walls).
-				# A pointer, so this file needs no game.asm label to assemble.
-rend_shown:	.space 4096	# color last drawn in each left-half cell (0 = unknown)
-rend_shown_r:	.space 4096	# same for the pinned mini map (compare view)
-rend_tick:	.word 0		# 0, or a routine to call after every cell of a full
-				# redraw (the demo's keyboard pump, so keys typed during
-				# a long redraw aren't lost). A pointer, so this file
-				# needs no input.asm label to assemble.
+rend_mark:	.word 0		# 0, or a saved terrain copy: walls open in it are
+				# the player's and draw in COL_MYWALL. A pointer so
+				# this file assembles without game.asm.
+
+# Every pixel store makes MARS repaint the Bitmap Display, so rend_cell skips a
+# cell whose rend_shown entry already matches. 0 means unknown, so no cell color
+# may be 0. After a Reset of the Bitmap Display mid-run, assemble and run again.
+rend_shown:	.space 4096	# color last drawn in each grid cell
+rend_shown_r:	.space 4096	# same for the mini map
+rend_tick:	.word 0		# 0, or a routine to call after each cell of a full
+				# redraw (the demo's key pump, so keys aren't lost).
+				# A pointer so this file assembles without input.asm.
 	.text
 
 # REND_TOPLEFT: t0 = address of cell a0's top-left pixel. Uses $t1, $t2.
@@ -61,15 +44,15 @@ rend_tick:	.word 0		# 0, or a routine to call after every cell of a full
 	addu	$t0, $t0, $t1
 .end_macro
 
-# rend_cell_addr(a0 = cell 0..1023) -> v0 = address of its top-left pixel.
-# Leaf. Same math as rend_draw_cell; used by the t_corners test.
+# rend_cell_addr(a0 = cell): v0 = address of the cell's top-left pixel. Leaf,
+# clobbers $t0-$t2. Used by the t_corners test.
 rend_cell_addr:
 	REND_TOPLEFT
 	move	$v0, $t0
 	jr	$ra
 
-# draw_cell: rend_draw_cell(a0 = cell index 0-1023, a1 = color 0x00RRGGBB).
-# Leaf. Clobbers $t0-$t2 only. Exactly 100 stores (10x10), no loads.
+# draw_cell: rend_draw_cell(a0 = cell, a1 = color) paints the cell's 10x10.
+# Leaf, clobbers $t0-$t2.
 rend_draw_cell:
 	REND_TOPLEFT
 	li	$t2, 10			# 10 pixel rows
@@ -89,20 +72,18 @@ rend_dc_row:
 	bnez	$t2, rend_dc_row
 	jr	$ra
 
-# rend_draw_frame(a0 = cell, a1 = color): a 2-pixel ring just inside the
-# cell's 10x10 (the cursor). The cell no longer shows its plain color, so its
-# rend_shown entry is cleared. Leaf. Clobbers $t0-$t2. 64 stores.
-# rend_draw_ring(a0 = cell, a1 = color): the same ring without touching
-# rend_shown (rend_cell_unring uses it to paint the cursor back out).
+# rend_draw_frame(a0 = cell, a1 = color): draw the cursor, a 2-pixel ring inside
+# the cell's 10x10, and zero its rend_shown entry so rend_cell repaints it.
+# rend_draw_ring skips the rend_shown part. Leaf, clobbers $t0-$t2.
 rend_draw_frame:
 	la	$t0, rend_shown
 	sll	$t1, $a0, 2
 	addu	$t0, $t0, $t1
-	sw	$zero, 0($t0)		# forget it, so the next rend_cell redraws it
+	sw	$zero, 0($t0)
 rend_draw_ring:
 	REND_TOPLEFT
 	li	$t2, 10
-rend_fr_tb:				# pixel rows 0, 1, 8 and 9, all 10 pixels
+rend_fr_tb:				# pixel rows 0, 1, 8 and 9
 	sw	$a1, 0($t0)
 	sw	$a1, 2048($t0)
 	sw	$a1, 16384($t0)
@@ -123,9 +104,8 @@ rend_fr_side:				# pixel columns 0, 1, 8 and 9, rows 2..7
 	bnez	$t2, rend_fr_side
 	jr	$ra
 
-# rend_draw_cell_mini(a0 = cell, a1 = color): the cell in the pinned mini map,
-# a 3x3 block at x = MINI_X + col*3, y = MINI_Y + row*3. Leaf. Clobbers $t0-$t1.
-#   address = imageBuffer + MINI_BASE + row*3*2048 + col*3*4
+# rend_draw_cell_mini(a0 = cell, a1 = color): paint the cell's 3x3 block in the
+# mini map at (MINI_X + col*3, MINI_Y + row*3). Leaf, clobbers $t0-$t1.
 rend_draw_cell_mini:
 	srl	$t0, $a0, 5		# row
 	sll	$t1, $t0, 12
@@ -151,28 +131,25 @@ rend_draw_cell_mini:
 	sw	$a1, 4104($t0)
 	jr	$ra
 
-# rend_cell(a0 = cell): pick the cell's color from the state arrays, draw it.
-# rend_cell_right(a0 = cell): the same, drawn in the pinned mini map.
-# rend_cell_unring(a0 = cell): the same for the cell the cursor just left:
-# paints only where the cursor ring was (64 stores, not 100).
-# Leaf (ends by jumping into the draw routine held in $t9, or returning if the
-# cell already shows that color). Clobbers $t0-$t5, $t8, $t9 and $a1.
-# Priority: start, goal, wall, path, expanded, frontier, unvisited.
-# Cells in row 31 or column 31 (the outer wall ring) are never drawn.
+# rend_cell(a0 = cell): draw the cell in its state's color unless rend_shown
+# says it already shows it. rend_cell_right draws in the mini map instead, and
+# rend_cell_unring repaints only the cursor ring (64 stores, not 100). Priority:
+# start, goal, wall, path, expanded, frontier, unvisited. Row and column 31 are
+# never drawn. Leaf (ends by jumping to $t9); clobbers $t0-$t5, $t8, $t9, $a1.
 rend_cell:
 	la	$t9, rend_draw_cell
 	la	$t8, rend_shown
 	j	rend_c_start
-rend_cell_unring:			# the cursor left this cell: only its ring
-	la	$t9, rend_draw_ring	# needs repainting (64 stores, not 100),
-	la	$t8, rend_shown		# since the inside never changed under it
+rend_cell_unring:
+	la	$t9, rend_draw_ring
+	la	$t8, rend_shown
 	j	rend_c_start
 rend_cell_right:
 	la	$t9, rend_draw_cell_mini
 	la	$t8, rend_shown_r
 rend_c_start:
-	srl	$t0, $a0, 5		# row 31 or column 31: the outer ring, never
-	li	$t1, 31			# drawn (see GRID_VIS in consts.asm)
+	srl	$t0, $a0, 5
+	li	$t1, 31
 	beq	$t0, $t1, rend_c_same
 	andi	$t0, $a0, 31
 	beq	$t0, $t1, rend_c_same
@@ -190,7 +167,7 @@ rend_c_terrain:
 	lw	$t2, terrain($t1)
 	bgez	$t2, rend_c_open
 	li	$a1, COL_WALL
-	lw	$t3, rend_mark		# game round: was this cell open originally?
+	lw	$t3, rend_mark		# game round: was it open originally?
 	beqz	$t3, rend_c_emit
 	addu	$t3, $t3, $t1
 	lw	$t3, 0($t3)
@@ -198,7 +175,7 @@ rend_c_terrain:
 	li	$a1, COL_MYWALL		# a wall the player added
 	j	rend_c_emit
 rend_c_open:
-	lbu	$t3, closed($a0)
+	lbu	$t3, closed($a0)	# 1 expanded, 2 on the final path
 	li	$t4, 2
 	bne	$t3, $t4, rend_c_weight
 	li	$a1, COL_PATH
@@ -208,7 +185,7 @@ rend_c_weight:
 	bnez	$t4, rend_c_state
 	li	$t2, 9			# clamp weight to the palette
 rend_c_state:
-	sll	$t2, $t2, 2		# palette offset = weight * 4
+	sll	$t2, $t2, 2
 	beqz	$t3, rend_c_notclosed
 	lw	$a1, rend_pal_closed($t2)
 	j	rend_c_emit
@@ -216,7 +193,7 @@ rend_c_notclosed:
 	lw	$t5, gscore($t1)
 	li	$t4, INF
 	beq	$t5, $t4, rend_c_unseen
-	lw	$a1, rend_pal_front($t2)	# reached but not expanded: frontier
+	lw	$a1, rend_pal_front($t2)	# reached, not expanded: frontier
 	j	rend_c_emit
 rend_c_unseen:
 	lw	$a1, rend_pal_open($t2)
@@ -230,7 +207,7 @@ rend_c_emit:				# draw only if the cell shows something else
 rend_c_same:
 	jr	$ra
 
-# rend_draw_maze(): redraw all 1024 cells from state. Non-leaf.
+# rend_draw_maze(): redraw all 1024 cells from state (non-leaf).
 rend_draw_maze:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -239,7 +216,7 @@ rend_draw_maze:
 rend_dm_loop:
 	move	$a0, $s0
 	jal	rend_cell
-	lw	$t9, rend_tick		# let the demo collect keys
+	lw	$t9, rend_tick
 	beqz	$t9, rend_dm_next
 	jalr	$t9
 rend_dm_next:
@@ -251,8 +228,7 @@ rend_dm_next:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# rend_draw_pinned(): copy the current run into the mini map, cell by cell,
-# by redrawing every cell from the state arrays there (never by reading pixels).
+# rend_draw_pinned(): redraw the current run into the mini map (non-leaf).
 rend_draw_pinned:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -273,7 +249,7 @@ rend_dp_next:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# rend_clear_pinned(): blank the mini map (panel background).
+# rend_clear_pinned(): blank the mini map to the panel color (non-leaf).
 rend_clear_pinned:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -282,7 +258,7 @@ rend_clear_pinned:
 rend_cp_loop:
 	sll	$t0, $s0, 2
 	lw	$t1, rend_shown_r($t0)
-	beqz	$t1, rend_cp_next	# already black (or never drawn)
+	beqz	$t1, rend_cp_next	# already blank or never drawn
 	sw	$zero, rend_shown_r($t0)
 	move	$a0, $s0
 	li	$a1, COL_PANEL
@@ -297,16 +273,16 @@ rend_cp_next:
 	jr	$ra
 
 # rend_fill_rect(a0 = x, a1 = y, a2 = width, a3 = height, t9 = color): fill a
-# rectangle of pixels. Leaf. Clobbers $t0-$t4.
+# rectangle. Width and height must be at least 1. Leaf, clobbers $t0-$t4.
 rend_fill_rect:
 	la	$t0, imageBuffer
-	sll	$t1, $a1, 11		# y * 2048
+	sll	$t1, $a1, 11
 	addu	$t0, $t0, $t1
-	sll	$t1, $a0, 2		# x * 4
+	sll	$t1, $a0, 2
 	addu	$t0, $t0, $t1		# top-left pixel
 	move	$t2, $a3		# rows left
 rend_fl_row:
-	move	$t3, $a2		# pixels left in this row
+	move	$t3, $a2		# pixels left
 	move	$t4, $t0
 rend_fl_px:
 	sw	$t9, 0($t4)
@@ -318,18 +294,17 @@ rend_fl_px:
 	bnez	$t2, rend_fl_row
 	jr	$ra
 
-# rend_panel_fill(): paint everything that isn't a cell: the panel (right
-# column and bottom strip) in COL_PANEL, and the black line on the right and
-# bottom of every cell. Called once at startup: pixels from an earlier run
-# survive re-assembling.
+# rend_panel_fill(): paint the panel in COL_PANEL and the black grid lines
+# (non-leaf). Call it once at startup, since pixels from an earlier run survive
+# re-assembling.
 rend_panel_fill:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
 	sw	$s0, 0($sp)
 	li	$t9, COL_PANEL
-	li	$a0, GRID_VIS		# right: x 341..511, y 0..511 (the panel
-	li	$a1, 0			# column starts at 352; 341..351 is where the
-	li	$a2, 171		# undrawn column 31 would be)
+	li	$a0, GRID_VIS		# right: x 341..511 (column 31 is panel too)
+	li	$a1, 0
+	li	$a2, 171
 	li	$a3, 512
 	jal	rend_fill_rect
 	li	$a0, 0			# bottom: x 0..340, y 341..511

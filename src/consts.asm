@@ -2,10 +2,9 @@
 # AI use: [fill in before submitting]
 #
 # consts.asm: shared constants. Only .eqv lines, so it emits nothing.
-# Include it first in every entry file (before the build_*.asm macros).
-#
-# MARS does plain text substitution for .eqv and can't evaluate arithmetic
-# like COLS*4, so every value here is a literal.
+# Include it first in every entry file, before the build_*.asm macros.
+# MARS substitutes .eqv text and can't evaluate arithmetic like COLS*4, so
+# every value here is a literal.
 
 # ---- grid ----------------------------------------------------------------
 .eqv COLS		32		# cells per row; cell i = r*32 + c
@@ -35,7 +34,7 @@
 .eqv D_RUNSTEP		4		# search_step or dp_step
 .eqv D_FRINIT		8		# frontier: reset
 .eqv D_PUSH		12		# frontier: push(a0 cell, a1 priority, a2 step cost)
-.eqv D_POP		16		# frontier: pop() -> v0 cell, or -1 if empty
+.eqv D_POP		16		# frontier: pop(), v0 = cell or -1 if empty
 .eqv D_CMASK		20		# step cost = (terrain & CMASK) + CADD
 .eqv D_CADD		24
 .eqv D_GMASK		28		# priority  = (g & GMASK) + heuristic
@@ -44,20 +43,14 @@
 .eqv D_NAME		40		# display name (asciiz)
 .eqv D_ARG		44		# command-line name (asciiz)
 
-# ---- colors (0x00RRGGBB), from the Quant Guild reference palette ------------
-# Display: 512x512 pixels (Bitmap Display: unit 1x1, 512 x 512, base 0x10010000).
-# The grid is the top-left 352x352: 32 cells of 11 pixels (10 painted + a black
-# line). The panel is the 160-pixel column on the right (names, complexity,
-# live run, game) and the 160-pixel strip along the bottom (the baseline run's
-# mini map, the controls and the color key). See stats.asm for the layout.
+# ---- display (Bitmap Display: unit 1x1, 512 x 512, base 0x10010000) ------
+# The grid is the top-left 352x352; the panel (stats.asm) fills the rest.
 .eqv DISP_BYTES		0x100000	# 512 * 512 pixels * 4 bytes (imageBuffer's size)
 .eqv GRID_PX		352		# grid width and height in pixels
 .eqv CELL_PX		11		# one cell: 10 painted pixels + a black line
-.eqv GRID_VIS		341		# pixels actually drawn: rows and columns 0..30. Row and
-					# column 31 (the outer wall ring) are never drawn: mazes
-					# are carved on odd cells 1..29, so row and column 30 are
-					# always wall already, and drawing 31 too gave the bottom
-					# and right a double border. Pixels 341..351 are panel.
+.eqv GRID_VIS		341		# pixels drawn: cell rows and columns 0..30. Mazes are
+					# carved on odd cells 1..29, so 30 is already wall and
+					# drawing 31 would double the border. 341..351 are panel.
 .eqv CELL_ROW_BYTES	22528		# one row of cells: 11 pixel rows * 2048 bytes
 .eqv CELL_COL_BYTES	44		# one column of cells: 11 pixels * 4 bytes
 .eqv PANEL_W		160		# right column width = bottom strip height (512 - 352)
@@ -65,6 +58,7 @@
 .eqv MINI_Y		410
 .eqv MINI_BASE		0xCD598		# its top-left (358, 410): 410*2048 + 358*4
 
+# ---- colors (0x00RRGGBB) ----------------------------------------------------
 .eqv COL_WALL		0x000C0F17
 .eqv COL_PATH		0x00F5C542
 .eqv COL_START		0x003FC960
@@ -94,11 +88,10 @@
 # ---- stump-the-search game ----------------------------------------------------
 .eqv GAME_WALLS		30		# walls a player may add per round
 .eqv GAME_STEP_PTS	2		# a run's work = cells expanded + this per path step
-					# (also spelled out on the panel's rules line)
+					# (the panel's rules text spells out the 2: change both)
 .eqv GM_NONE		0x80000000	# gm_last: no run scored yet this round
 .eqv GM_BLOCKED		0x80000001	# gm_last: the last run found no path
 
 # ---- MMIO (Keyboard and Display MMIO Simulator) -----------------------------
-# Base 0xFFFF0000: +0 receiver control, +4 receiver data,
-#                  +8 transmitter control, +12 transmitter data.
-.eqv MMIO_HI		0xFFFF		# lui $reg, MMIO_HI  ->  $reg = 0xFFFF0000
+# Base 0xFFFF0000. Only the keyboard (receiver) is used: +0 control, +4 data.
+.eqv MMIO_HI		0xFFFF		# lui $reg, MMIO_HI gives $reg = 0xFFFF0000

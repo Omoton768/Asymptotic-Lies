@@ -1,28 +1,20 @@
 """Python reference for the MIPS search.
 
-Two independent versions of every algorithm live here:
+Two independent versions of each algorithm:
+  search()    shaped like the MIPS: flat arrays, our own ring buffer, stack, heap
+              and deque, one loop run by search.asm's settings table. If the MIPS
+              disagrees with it, the MIPS is wrong.
+  textbook()  transcribed from the Quant Guild reference (algorithms.py).
 
-  search()   written the way the MIPS is written: flat arrays indexed by cell
-             number, our own ring buffer / stack / heap / deque, one shared loop
-             driven by the same per-algorithm settings table as search.asm.
-             If the MIPS disagrees with this, the bug is in the MIPS.
+Cross-check them on every maze plus random grids:
+  python3 harness/ref_search.py
 
-  textbook() a direct transcription of the Quant Guild "Grid World Search"
-             reference (algorithms.py), using deque / heapq / dicts. It is
-             here to prove the one-loop version really is BFS, DFS, Dijkstra,
-             A* and Greedy, not something that merely looks like them.
-
-Run this file directly to cross-check the two on every maze plus a pile of
-random grids:   python3 harness/ref_search.py
-
-Rules shared with the MIPS (and with the Quant Guild reference):
-  - neighbor order up, down, left, right   (offsets -32, +32, -1, +1)
-  - cost = weight of the cell being ENTERED; the start cell costs nothing
-  - goal test when a cell is popped (expanded), not when it is pushed
-  - "expanded" counts real pops; stale duplicates skipped by the closed check
-    don't count
-  - "peak" = most entries ever sitting in the frontier at once, stale
-    duplicates included (len(heap) / len(stack) in the reference)
+Rules both versions share with the MIPS:
+  - neighbor order up, down, left, right (offsets -32, +32, -1, +1)
+  - a step costs the weight of the cell entered; the start cell is free
+  - goal test on pop, not on push
+  - "expanded" doesn't count stale duplicates skipped by the closed check
+  - "peak" is the most frontier entries at once, stale duplicates included
 """
 
 from __future__ import annotations
@@ -41,16 +33,13 @@ INF = 0x3FFFFFFF
 
 ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy", "01bfs", "dp"]
 
-# The same knobs as algo_table in search.asm. Nothing else differs between the
-# algorithms that use the shared loop.
-#   cost   : what a step costs. "unit" = 1 (BFS counts hops), "zero" = 0 (DFS:
-#            every route is equally good, so the first parent found is kept),
-#            "terrain" = the cell's weight.
-#   gprio  : priority includes g (Dijkstra, A*) or not (Greedy)
-#   h      : 0 none, 1 Manhattan (Greedy), 2 Manhattan when admissible (A*)
-#   always : push a seen-but-unexpanded cell again even when its g didn't
-#            improve. Only DFS does this: it marks cells visited when popped,
-#            so the newest sighting of a cell is the one explored first.
+# Same knobs as algo_table in search.asm.
+#   cost    unit = 1 (BFS), zero = 0 (DFS keeps the first parent it finds),
+#           terrain = weight of the cell entered
+#   gprio   priority includes g (Dijkstra, A*)
+#   h       0 none, 1 Manhattan (Greedy), 2 Manhattan only if admissible (A*)
+#   always  re-push a seen cell even if g didn't improve (DFS, so the newest
+#           sighting is explored first)
 SETTINGS = {
     "bfs":      dict(frontier="queue", cost="unit",    gprio=0, h=0, always=0),
     "dfs":      dict(frontier="stack", cost="zero",    gprio=0, h=0, always=1),
@@ -72,7 +61,7 @@ class Result:
         self.expanded = 0
         self.peak = 0
         self.steps = 0               # moves along the path
-        self.cost = 0                # sum of entered-cell weights along the path
+        self.cost = 0                # sum of entered-cell weights
 
     def summary(self) -> dict:
         return dict(status=self.status, expanded=self.expanded, peak=self.peak,
@@ -80,7 +69,7 @@ class Result:
 
 
 def enforce_border(terrain: list[int]) -> list[int]:
-    """The outer ring is always wall (search.asm does the same at init)."""
+    """Make the outer ring wall, like search.asm does at init."""
     t = list(terrain)
     for i in range(COLS):
         t[i] = t[N - COLS + i] = WALL
@@ -89,8 +78,7 @@ def enforce_border(terrain: list[int]) -> list[int]:
 
 
 def neighbor_offsets(moves: int) -> list[int]:
-    # moves 0: up, down, left, right.  moves 1: right/down only, kept in the
-    # same relative order (down before right).
+    # moves 0: up, down, left, right. moves 1: down, right only (same relative order).
     return [-COLS, COLS, -1, 1] if moves == 0 else [COLS, 1]
 
 
@@ -132,7 +120,7 @@ def search(terrain: list[int], start: int, goal: int, algo: str, moves: int = 0)
     min_w = min(v for v in t if v != WALL)
     use_h = 1 if cfg["h"] == 1 or (cfg["h"] == 2 and min_w >= 1) else 0
 
-    # --- frontier structures (one of these is live) ---
+    # frontier state (each run uses one kind)
     buf = [0] * RING
     head = tail = 0           # queue / deque
     top = 0                   # stack
@@ -248,8 +236,8 @@ def search(terrain: list[int], start: int, goal: int, algo: str, moves: int = 0)
 
 
 def dp_sweep(terrain: list[int], start: int, goal: int) -> Result:
-    """Right/down-only shortest path by dynamic programming over the rectangle
-    from start to goal in row-major order (dp.asm does exactly this)."""
+    """Right/down-only cheapest path by DP over the start-goal rectangle, row by row
+    like dp.asm. No path if the goal is above or left of the start."""
     t = enforce_border(terrain)
     res = Result()
     sr, sc, gr, gc = start >> 5, start & 31, goal >> 5, goal & 31
@@ -381,7 +369,7 @@ def textbook(terrain: list[int], start: int, goal: int, algo: str, moves: int = 
             res.peak = max(res.peak, len(dq))
         return res
 
-    # Dijkstra / A* / Greedy share _best_first
+    # Dijkstra, A* and Greedy share the heap loop below
     min_w = min(v for v in t if v != WALL)
 
     def h(cell):
@@ -390,8 +378,8 @@ def textbook(terrain: list[int], start: int, goal: int, algo: str, moves: int = 
     if algo == "dijkstra":
         prio = lambda cell, gv: gv
     elif algo == "astar":
-        # The reference uses plain Manhattan (all its weights are >= 1). We
-        # drop it when a 0-cost cell exists, where it would overestimate.
+        # Unlike the reference, skip Manhattan when a 0-cost cell exists,
+        # since it can overestimate there.
         prio = (lambda cell, gv: gv + h(cell)) if min_w >= 1 else (lambda cell, gv: gv)
     elif algo == "greedy":
         prio = lambda cell, gv: h(cell)
@@ -470,7 +458,7 @@ def self_test(maze_dir: str, trials: int = 300) -> int:
                 if not _same(a, b):
                     bad += 1
                     print(f"MISMATCH {name} {algo} moves={moves}: {a.summary()} vs {b.summary()}")
-        # cost agreements the project's head-to-heads rely on
+        # cost checks the head-to-head comparisons rely on
         dj = search(t, s, g, "dijkstra")
         for other in ("astar",) + (("01bfs",) if all(v <= 1 for v in t) else ()):
             o = search(t, s, g, other)
@@ -497,7 +485,7 @@ OPTIMAL = {"bfs": "steps", "dijkstra": "cost", "astar": "cost", "01bfs": "cost",
 
 
 def shortest(terrain: list[int], start: int, goal: int, moves: int, unit: bool) -> int | None:
-    """Fewest steps (unit=True) or cheapest cost (sum of entered cells) from start to goal, or None."""
+    """Fewest steps (unit=True) or lowest cost from start to goal, None if unreachable."""
     import heapq
     t = enforce_border(terrain)
     if t[start] == WALL or t[goal] == WALL:
@@ -522,13 +510,10 @@ def shortest(terrain: list[int], start: int, goal: int, moves: int, unit: bool) 
 
 
 def verify_path_optimal(terrain, start, goal, algo, moves, status, path, cost) -> list[str]:
-    """Problems with a reported result, judged only by what any correct search must satisfy.
+    """Problems with a reported result, allowing any frontier or tie order.
 
-    Unlike compare.py's exact diff (same expansion order), this accepts any frontier or tie
-    order: the path must be a legal walk from start to goal through open cells using the move
-    set, its cost must be the sum of the entered cells, "no path" must mean the goal really is
-    unreachable, and the optimal algorithms (BFS: fewest steps; Dijkstra, A*, 0-1 BFS, DP:
-    cheapest) must be optimal. The DP sweep always moves right/down.
+    Checks the path is a legal walk through open cells, its cost matches, "no path" means
+    unreachable, and the algorithms in OPTIMAL are optimal. DP always moves right/down.
     """
     t = enforce_border(terrain)
     mv = 1 if algo == "dp" else moves
@@ -566,13 +551,12 @@ def verify_path_optimal(terrain, start, goal, algo, moves, status, path, cost) -
 
 
 def push_stats(terrain: list[int], start: int, goal: int, algo: str, moves: int = 0) -> dict:
-    """How close a heap search comes to the optimized frontiers' limits.
+    """How close a heap search (Dijkstra, A*, Greedy) gets to the optimized frontiers' limits.
 
-    Replays a heap algorithm (Dijkstra, A*, Greedy) with Python's heapq on (priority, push number),
-    which pops in exactly heap.asm's order, and reports: pushes (the 4-ary heap's 12-bit push
-    counter must stay below 4096), max_priority (its 10-bit priority field: below 1024), and for
-    Dial's buckets the smallest and largest (priority - last popped priority) of any push (must
-    stay in 0..15) and the most entries one priority ever held at once (a bucket holds 1024).
+    Replays it with heapq on (priority, push number), same pop order as heap.asm.
+      4-ary heap: pushes < 4096 (12-bit counter), max_priority < 1024 (10-bit field)
+      Dial: min/max_span (priority minus last popped) in 0..15; max_bucket is the most
+      entries at one priority at once (a bucket holds 1024)
     """
     import heapq
     cfg = SETTINGS[algo]

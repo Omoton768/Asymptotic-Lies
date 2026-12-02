@@ -3,8 +3,9 @@
   python3 tools/record_gifs.py            all three
   python3 tools/record_gifs.py high       just one (high, negative, blocked)
 
-Uses harness/DemoDriver.java to type keys and grab the 512x512 Bitmap Display after each key and
-after each game frame of search progress. Needs MARS ($MARS_JAR or ./Mars4_5.jar) and Pillow.
+Drives harness/DemoDriver.java, grabbing the Bitmap Display after each key and after each game
+frame of search progress. Needs MARS ($MARS_JAR or ./Mars4_5.jar), Pillow, and DemoDriver built
+into harness/build (its header has the javac line; test_game.py also builds it).
 """
 import os
 import subprocess
@@ -29,7 +30,7 @@ def rc(r, c):
     return r * 32 + c
 
 
-# Each scenario: (file, title, expected final outcome, actions)
+# name: (gif file, title, expected (status, score) at the end, actions)
 SCENARIOS = {
     "high": ("high_score.gif", "A* on LOOPS: three walls force a long detour", ("found", 359), [
         ("round",),                                   # opening round: A* on LOOPS
@@ -107,7 +108,7 @@ class Game:
         self.frame(ms)
 
     def follow(self, done, ms=RUN_MS, limit=None):
-        """One frame per game frame of progress (srch_expanded changes) until done() is true."""
+        """Take a GIF frame each time srch_expanded changes, until done(v) or after limit frames."""
         last, frames = None, 0
         for _ in range(20000):
             v = self.peek("srch_expanded", "srch_status", "demo_gbase", "gm_on", "gm_nopath", "gm_last")
@@ -137,11 +138,11 @@ class Game:
 
 
 def check_plan(name):
-    """Make sure the scenario ends the way its title says, using the Python reference."""
+    """Check with the Python reference that the scenario ends with its expected (status, score)."""
     _, _, (status, score), acts = SCENARIOS[name]
     layouts = ["perfect", "loops", "empty", "open", "weighted", "zero_one", "dp"]
     algos = ["bfs", "dfs", "dijkstra", "astar", "greedy", "01bfs", "dp"]
-    layout, algo, cursor, walls = 1, 3, 33, set()
+    layout, algo, cursor, walls = 1, 3, 33, set()  # the demo starts on LOOPS with A*, cursor at (1, 1)
     toggled = []
     for a in acts:
         if a[0] == "map":

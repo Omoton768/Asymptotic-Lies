@@ -1,52 +1,24 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# input.asm: keyboard MMIO. Demo build only.
-# Module rules: prefix every label with in_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
-#
-# Check the ready bit (0xFFFF0000, bit 0) before reading 0xFFFF0004. Reading
-# clears the bit; reading without checking returns the old key again.
-# Only typed characters arrive: no arrow keys, no mouse.
-#
-# The demo is the stump-the-search game (game.asm). Keys (also on screen):
-#   w a s d move the cursor (W A S D with Shift: 4 cells at a time)
-#   x add a wall here, or take one of yours back
-#   space run / pause (scores the run)   n step   r reset the run
-#   + / - speed   c clear your walls (new round on the same maze)
-#   1-7 new round with BFS, DFS, Dijkstra, A*, Greedy, 0-1 BFS or the DP sweep
-#   l new round on the next layout   m new round on a random maze   q quit
-# Letters work in either case (the panel shows them as capitals); the only
-# difference is that Shift (or Caps Lock) makes w a s d jump 4 cells. While a
-# round's baseline run plays, every key but q is ignored: space would pause it
-# and the others would restart it.
-#
-# in_dispatch only decides WHAT should happen and returns an ACT_* code;
-# demo.asm's main owns the run state and carries it out. Cursor moves and the
-# player's walls (through game.asm's gm_toggle) are done here, then ACT_WALL
-# tells main the maze changed.
+# input.asm: keyboard input for the demo build (MMIO key queue, key bindings
+# and the grid cursor).
 
 	.data
 in_cursor:	.word 33	# cell under the cursor (row 1, col 1)
-in_kq_head:	.word 0		# typed keys waiting to be handled: a 16-byte ring
+# in_kq: ring of keys typed but not yet handled, in_kq[head..tail-1] mod 16.
+# head == tail means empty, so it holds at most 15 keys.
+in_kq_head:	.word 0
 in_kq_tail:	.word 0
 in_kq:		.space 16
-	.text
+	.text		# without it, code included after this file lands in .data
 
-# Why keys go through a queue: MARS 4.5's keyboard tool can deadlock. When a
-# key is typed, the tool (on the GUI thread) locks itself and then waits for
-# MARS's memory lock; when the program reads the receiver data register, the
-# simulator holds the memory lock and then waits for the tool's lock. If a key
-# is typed while an earlier one is still unread, those two can wait on each
-# other forever and MARS freezes. So: never hold the memory lock for long (the
-# demo waits with a clock loop instead of syscall 32, which holds it for the
-# whole sleep), and pull each key out the moment it arrives (in_pump runs
-# constantly while the demo waits), keeping it in in_kq until main wants it.
+# MARS 4.5 can deadlock if a key is typed while an earlier one is still unread
+# (the keyboard tool and the simulator take two locks in opposite order). So
+# the demo calls in_pump constantly, moving each key into in_kq as it arrives.
 
 # in_pump(): if a key is waiting in the MMIO receiver, move it into in_kq.
-# Leaf. Clobbers $t0-$t5.
+# Leaf; clobbers $t0-$t5.
 in_pump:
 	lui	$t0, MMIO_HI
 	lw	$t1, 0($t0)		# receiver control: ready bit
@@ -64,7 +36,7 @@ in_pump:
 in_pump_done:
 	jr	$ra
 
-# in_poll() -> v0 = next typed character, or -1 if none is waiting.
+# in_poll(): returns v0 = the next typed key, or -1 if none; clobbers $t0-$t5.
 in_poll:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
@@ -82,7 +54,8 @@ in_poll_done:
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-# in_dispatch(a0 = key) -> v0 = ACT_* action, v1 = argument.
+# in_dispatch(a0 = key): returns v0 = ACT_* action, v1 = its argument. Moves the
+# cursor and toggles walls itself. Clobbers $a0, $a1 and the $t registers.
 in_dispatch:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -90,20 +63,20 @@ in_dispatch:
 	move	$s0, $a0
 	li	$v1, 0
 	li	$a1, 1			# cursor cells per w/a/s/d press
-	addiu	$t1, $s0, -65		# 'A'..'Z' -> 'a'..'z'
+	addiu	$t1, $s0, -65		# capital letter: make it lowercase
 	sltiu	$t1, $t1, 26
 	beqz	$t1, in_cased
 	addiu	$s0, $s0, 32
-	li	$a1, 4			# Shift: jump 4 cells
+	li	$a1, 4			# Shift (or Caps Lock): jump 4 cells
 in_cased:
-	lw	$t0, demo_gbase		# baseline run playing: only q works
-	beqz	$t0, in_keys
+	lw	$t0, demo_gbase		# while the baseline run plays, only q
+	beqz	$t0, in_keys		# works (other keys would pause or restart it)
 	li	$v0, ACT_QUIT
 	li	$t1, 113		# 'q'
 	beq	$s0, $t1, in_done
 	j	in_nothing
 in_keys:
-	addiu	$t1, $s0, -49		# '1'..'7' -> algorithm 0..6 (new round)
+	addiu	$t1, $s0, -49		# '1'..'7': new round with algorithm 0..6
 	sltiu	$t2, $t1, NALGOS
 	beqz	$t2, in_letters
 	move	$v1, $t1
@@ -157,9 +130,9 @@ in_nothing:
 	li	$v0, ACT_NONE
 	j	in_done
 
-in_move:				# a0 = offset, a1 = up to how many cells;
-	lw	$t0, gm_on		# only during a round, and never onto
-	beqz	$t0, in_nothing		# the wall border (stop just inside it)
+in_move:				# a0 = offset, a1 = most cells to move;
+	lw	$t0, gm_on		# only during a round, and never onto the border
+	beqz	$t0, in_nothing
 	lw	$t0, in_cursor
 	move	$t1, $t0
 in_mv_step:
@@ -178,7 +151,7 @@ in_mv_step:
 in_mv_stop:
 	beq	$t1, $t0, in_nothing	# already at the border
 	sw	$t1, in_cursor
-	move	$a0, $t0		# paint the ring out of the cell we left
+	move	$a0, $t0		# erase the cursor ring from the cell we left
 	jal	rend_cell_unring
 	jal	in_draw_cursor
 	j	in_nothing
@@ -188,7 +161,7 @@ in_wall:				# add a wall here, or take one of yours back
 	beqz	$t0, in_nothing
 	lw	$a0, in_cursor
 	jal	gm_toggle
-	beqz	$v0, in_nothing		# not allowed (original wall, start, goal, no walls left)
+	beqz	$v0, in_nothing
 	lw	$a0, in_cursor
 	jal	rend_cell
 	jal	in_draw_cursor
@@ -199,8 +172,8 @@ in_done:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# in_draw_cursor(): outline the cursor cell while a round is on. Leaf
-# (tail-jumps into rend_draw_frame).
+# in_draw_cursor(): outline the cursor cell if a round is on. Leaf (tail-jumps
+# into rend_draw_frame); clobbers $t0-$t2, $a0, $a1.
 in_draw_cursor:
 	lw	$t0, gm_on
 	beqz	$t0, in_dc_off

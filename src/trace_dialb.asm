@@ -1,7 +1,8 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# trace_dialb.asm: trace twin: rung 2 + Dial's buckets only (see src/variants.md).
+# trace_dialb.asm: trace twin of measure_dialb.asm. Check it with
+#   python3 harness/compare.py --trace src/trace_dialb.asm
 
 	.include "consts.asm"
 	.include "build_trace.asm"

@@ -1,19 +1,16 @@
 """Where do a run's data cache misses go? Breaks accesses and misses down by data label.
 
-Run from the repo root (needs harness/build/MarsCache.class: run compare.py --measure --cache once,
-and the MARS jar in $MARS_JAR or ./Mars4_5.jar):
+Run from the repo root. Needs the MARS jar ($MARS_JAR or ./Mars4_5.jar) and
+harness/build/MarsCache.class, which compare.py --measure --cache builds.
 
   python3 harness/cache_regions.py 8,4,1 dp src/mazes/empty.bin
   python3 harness/cache_regions.py 8,4,1 dijkstra src/mazes/weighted.bin --asm src/measure_pk.asm
   python3 harness/cache_regions.py 8,4,1 bfs src/mazes/open.bin --diff src/measure_pad.asm src/measure_pk.asm
 
-The cache is blocks,wordsPerBlock,blocksPerSet (LRU), as in compare.py's CACHES. --asm picks the
-build (default src/measure.asm). --diff A B prints the two builds side by side, one row per label
-(labels that exist in only one build show "-" for the other), so you can see, say, the misses on
-gscore, parent and closed in one build turn into misses on pk_cells in the other.
-
-Like the measurements, every number is the full run minus a "base" run (setup only). A label owns
-every address from it up to the next label; everything from 0x7F000000 up is the stack.
+The cache is blocks,wordsPerBlock,blocksPerSet (LRU, like compare.py's CACHES). --asm picks the
+build (default src/measure.asm); --diff puts two builds side by side, "-" where one lacks a label.
+Each number is the full run minus a setup-only "base" run. A label owns every address from it up
+to the next label, and everything from 0x7F000000 up is the stack.
 """
 import argparse
 import os
@@ -40,7 +37,7 @@ def run(cache, asm, args):
 
 
 def regions(cache, asm, args):
-    """{label: (accesses, misses)} for the search alone (full run - base run)."""
+    """{label: (accesses, misses)} for the search alone."""
     f, b = run(cache, asm, args), run(cache, asm, args + ["base"])
     rows = {k: (f[k][0] - b.get(k, (0, 0))[0], f[k][1] - b.get(k, (0, 0))[1]) for k in f}
     return {k: v for k, v in rows.items() if v[0] > 0}   # report-time strings can come out negative

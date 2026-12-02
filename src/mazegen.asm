@@ -1,15 +1,12 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# mazegen.asm: change the maze in place (demo keys c, g, m). Demo build only.
-# Module rules: prefix every label with mg_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
-#
-# Random numbers: syscall 42 (a0 = generator 0, a1 = bound) -> a0 in [0, bound).
-# The outer ring always stays wall (search_init enforces it anyway).
+# mazegen.asm: routines that rewrite the maze in place. Demo build only; the
+# m key uses mg_maze. None of these routines opens the outer ring.
+# syscall 42 (a0 = 0, a1 = bound) returns a random a0 in [0, bound).
 
+# Private data only. The section must end in .text, or the code after this
+# file's .include lands in the data segment with no error.
 	.data
 	.align 2			# .space doesn't align itself, and we store words here
 mg_cand:	.space 16		# up to 4 candidate directions
@@ -68,11 +65,9 @@ mg_s_next:
 	bnez	$t3, mg_s_loop
 	jr	$ra
 
-# mg_maze(): random perfect maze (randomized depth-first "recursive
-# backtracker", the same idea as the reference's generate_maze). Rooms are the
-# cells at odd row and odd column 1..29; carving a passage opens a room and the
-# wall cell between it and the previous room. fr_buf is the explicit stack.
-# Start goes to (1,1), goal to (29,29). Calls mg_try, so it saves $ra.
+# mg_maze(): random perfect maze, carved depth-first with backtracking (like
+# the reference's generate_maze), with fr_buf as the stack. Rooms are cells
+# with odd row and column in 1..29. Start goes to (1,1), goal to (29,29).
 mg_maze:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
@@ -155,9 +150,8 @@ mg_m_done:
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-# mg_try(a0 = offset): if room t0 + a0 is still wall, add a0 to the
-# candidates (t4 = next slot, t5 = count). Called only from mg_maze, which
-# keeps its loop state in $t registers this routine doesn't touch.
+# mg_try(a0 = offset): if room t0 + a0 is still wall, add a0 to the candidates
+# (t4 = next slot, t5 = count). Only for mg_maze; it clobbers just t6 and t7.
 mg_try:
 	addu	$t6, $t0, $a0
 	sll	$t6, $t6, 2

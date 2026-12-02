@@ -1,20 +1,17 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# deque.asm: double-ended queue (0-1 BFS frontier).
-# Module rules: prefix every label with dq_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
+# deque.asm
 #
-# Buffer lives in data.asm (fr_buf, one word per entry; dq_head, dq_tail).
-# Invariant: entries are fr_buf[dq_head .. dq_tail-1], wrapping at 4096.
+# Ring-buffer deque, the 0-1 BFS frontier.
+# Labels start with dq_ (all files share one namespace). A .data section here
+# must end in .text, or code after the .include silently goes into .data.
 #
-# 0-1 BFS: a step that costs 0 keeps the same distance, so the cell goes on
-# the FRONT; a step that costs 1 goes on the BACK. The deque then always holds
-# at most two distance values, d at the front and d+1 at the back, which is
-# the same order a heap would produce, for O(1) per operation instead of
-# O(log n). Interface: see queue.asm; push uses a2 = step cost.
+# Entries are fr_buf[dq_head .. dq_tail-1] (data.asm), indices mod 4096.
+# push puts a cell on the front if its step cost (a2) is 0 and on the back
+# otherwise, so with 0/1 costs cells pop in distance order, like a heap but
+# at O(1) per operation.
+# Interface: see queue.asm. The routines are leaves and clobber only $t0-$t1.
 
 	.text
 
@@ -33,7 +30,7 @@ dq_push:
 	sw	$a0, fr_buf($t1)
 	jr	$ra
 dq_back:
-	lw	$t0, dq_tail		# cost 1: push on the back
+	lw	$t0, dq_tail		# nonzero cost: push on the back
 	sll	$t1, $t0, 2
 	sw	$a0, fr_buf($t1)
 	addiu	$t0, $t0, 1

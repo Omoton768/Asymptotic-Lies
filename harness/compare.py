@@ -1,37 +1,26 @@
 """Differential tester and measurement runner.
 
-Run MARS headless (java -jar Mars4_5.jar nc ...) and diff its expansion order,
-cells expanded, peak frontier and path against the Python reference.
+Runs the MIPS builds in MARS and diffs expansion order, cells expanded, peak
+frontier and path against the Python reference. Run it from the repo root,
+since MARS resolves maze paths from the folder it starts in.
 
-Run from the repo root (MARS resolves maze paths from the folder it starts in):
-
-  python3 harness/compare.py              correctness: every algorithm on every maze
-  python3 harness/compare.py --measure    instruction counts (search only) -> results/instructions.csv
-  python3 harness/compare.py --measure --cache   ... plus data cache hit rates (headless, harness/MarsCache.java)
-                                          and the batched build (src/measure_batch.asm) beside the normal one
-  python3 harness/compare.py --sweep      hit rate vs cache size, 128 B to 4 KB -> results/cache_sweep.csv
+  python3 harness/compare.py                    check every algorithm on every maze
+  python3 harness/compare.py --measure          search instruction counts (results/instructions.csv)
+  python3 harness/compare.py --measure --cache  also data cache hit rates and the batched build
+  python3 harness/compare.py --sweep            hit rate vs cache size (results/cache_sweep.csv)
 
 Options:
-  --mars PATH        Mars4_5.jar (default: ./Mars4_5.jar, or $MARS_JAR)
-  --runner "CMD"     use CMD instead of "java -jar <jar>" to run a .asm file
-  --mazes a,b        only these mazes (names in src/mazes, no extension)
-  --algos x,y        only these algorithms
-  --cache            with --measure: also simulate data caches (see CACHES below)
-  --sweep            cache-size sweep (see SWEEP below)
-  --trace ASM        correctness: run this trace build instead of src/trace.asm
-                     (e.g. src/trace_dial.asm: every optimization rung has a trace twin)
-  --build ASM        --measure / --sweep: measure this build instead of src/measure.asm
-  --mazedir DIR      use the .bin mazes in DIR instead of src/mazes (e.g. random stress mazes)
-  -v                 print every case, not just failures
+  --mars PATH      Mars4_5.jar (default ./Mars4_5.jar or $MARS_JAR)
+  --runner "CMD"   run each .asm with CMD instead of java -jar
+  --mazes a,b      only these mazes (names in src/mazes, no extension)
+  --algos x,y      only these algorithms
+  --trace ASM      trace build to check, e.g. src/trace_dial.asm (default src/trace.asm)
+  --build ASM      build for --measure or --sweep (default src/measure.asm)
+  --mazedir DIR    use the .bin mazes in DIR instead of src/mazes
+  -v               print every case, not just failures
 
-Correctness runs src/trace.asm, which prints "e <cell>" per expansion and
-"p <cell>" per path cell. --measure runs src/measure.asm twice per case, once
-normally and once with the "base" argument (setup only), and reports the
-difference: the instructions spent searching, excluding loading and setup.
-
-If the Quant Guild reference is in reference/python/ (grid.py, algorithms.py),
-correctness mode also checks our Python reference against it for BFS, DFS,
-Dijkstra, A* and Greedy on every maze it can represent (no 0-cost cells).
+If the Quant Guild code is in reference/python/, correctness mode also checks
+our Python reference against it.
 """
 
 from __future__ import annotations
@@ -53,15 +42,13 @@ from gen_maze import read_bin  # noqa: E402
 MAZE_DIR = os.path.join(ROOT, "src", "mazes")
 ALL_ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy", "01bfs", "dp"]
 
-# Data caches for --cache, as (blocks, words per block, blocks per set), LRU.
-# The first is MARS's Data Cache Simulator default (direct mapped, 128 bytes);
-# the second is a 1 KB 4-way set-associative cache.
+# --cache configs as (blocks, words per block, blocks per set), LRU: MARS's
+# default 128 B direct-mapped cache, and a 1 KB 4-way one.
 CACHES = [(8, 4, 1), (64, 4, 4)]
 # --sweep: 4-word blocks, 128 B to 4 KB, direct mapped and 4-way.
 SWEEP = [(b, 4, k) for k in (1, 4) for b in (8, 16, 32, 64, 128, 256)]
 SWEEP_ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy", "dp"]
-# -Djava.awt.headless=true: without it, java can hang on macOS trying to reach
-# the window server when there is none (e.g. under a sandbox or over ssh).
+# Headless, or java can hang on macOS looking for a window server (sandbox, ssh).
 JAVA = ["java", "-Djava.awt.headless=true"]
 
 
@@ -81,16 +68,16 @@ def cases_for(maze: str, terrain: list[int], algos: list[str]) -> list[tuple[str
             continue                 # 0-1 BFS is only correct on 0/1 costs
         out.append((a, 0))
     if "dijkstra" in algos:
-        out.append(("dijkstra", 1))  # right/down Dijkstra: the DP head-to-head
+        out.append(("dijkstra", 1))  # right/down only, to compare against DP
     return out
 
 
 def run_mars(cmd_prefix: list[str], asm: str, args: list[str]) -> tuple[str, int | None]:
+    """Run one .asm in MARS. Returns (output, instruction count from "ic" or None)."""
     cmd = cmd_prefix + ["nc", "ic", asm, "pa"] + args
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=600)
     out = p.stdout
-    # MARS reports assembly/runtime errors as "Error in ..." (stdout by default);
-    # our own argument errors start with "error:".
+    # MARS errors print "Error in ...", our argument errors "error:", and guards "GUARD FAILED".
     if (p.returncode != 0 or "Error in" in out or "Error in" in p.stderr or out.startswith("error")
             or "GUARD FAILED" in out):
         raise RuntimeError(f"{' '.join(cmd)}\n{out}\n{p.stderr}")
@@ -103,6 +90,7 @@ def run_mars(cmd_prefix: list[str], asm: str, args: list[str]) -> tuple[str, int
 
 
 def parse_trace(text: str) -> dict:
+    """Parse "e <cell>" per expansion, "p <cell>" per path cell and the "algo=..." summary."""
     order, path, summary = [], [], {}
     for line in text.split("\n"):
         line = line.strip()
@@ -134,13 +122,9 @@ def graph_size(terrain, start, goal, moves) -> dict:
 def work_bound(algo: str, g: dict) -> int:
     """Upper bound on pops + scans + sifts (the panel shows the same number).
 
-    scans <= E: a move is looked at once, when the cell it starts from is expanded.
-    BFS:   each cell is pushed at most once, so pops <= V.            bound V + E
-    DFS, 0-1 BFS: every push but the start's follows a scan, so
-           pops <= pushes <= E + 1.                                     bound 2E + 1
-    heap:  same pops, plus each push and pop moves an entry at most H
-           levels in a heap of at most E + 1 entries.                  bound 2E + 1 + 2(E + 1)H
-    DP:    sweeps the start-goal rectangle once.                        bound R
+    scans <= E. BFS: V + E. DFS and 0-1 BFS: 2E + 1, since pops <= pushes <= E + 1.
+    Heap searches: 2E + 1 + 2(E + 1)H, since each push or pop sifts at most H levels.
+    DP: R, one sweep of the start-goal rectangle.
     """
     v, e, h, r = g["v"], g["e"], g["h"], g["r"]
     if algo == "bfs":
@@ -299,7 +283,7 @@ def main(argv: list[str]) -> int:
 
 
 def build_cache_runner(mars: str, caches=None) -> list[str] | None:
-    """Compile harness/MarsCache.java against the MARS jar (once) and return the command."""
+    """Compile harness/MarsCache.java against the MARS jar if needed. Returns its command, or None."""
     src = os.path.join(ROOT, "harness", "MarsCache.java")
     out = os.path.join(ROOT, "harness", "build")
     cls = os.path.join(out, "MarsCache.class")
@@ -318,7 +302,7 @@ def build_cache_runner(mars: str, caches=None) -> list[str] | None:
 
 
 def run_cache(cmd: list[str], asm: str, args: list[str]) -> tuple[str, int, list[tuple[int, int]]]:
-    """Run under MarsCache -> (program output, instructions, [(accesses, hits) per cache])."""
+    """Run under MarsCache. Returns (program output, instructions, [(accesses, hits) per cache])."""
     p = subprocess.run(cmd + [asm, "pa"] + args, cwd=ROOT, capture_output=True, text=True, timeout=600)
     if p.returncode != 0 or "Error in" in p.stdout or "GUARD FAILED" in p.stdout:
         raise RuntimeError(f"{' '.join(cmd)} {asm} {args}\n{p.stdout}\n{p.stderr}")
@@ -341,11 +325,9 @@ def cache_label(b: int, w: int, k: int) -> str:
 def measure(prefix, mazes, algos, cache_cmd=None, build="src/measure.asm") -> int:
     """Instructions (and, with cache_cmd, data cache hit rates) spent searching.
 
-    Every number is (full run) - (base run), so loading the maze and setting up
-    are excluded. For the cache, the base run's accesses and hits are
-    subtracted too; the search starts with whatever setup left in the cache,
-    exactly as it does in the GUI, so the first few accesses can hit or miss
-    on setup's leftovers. With 1000+ cells' worth of accesses that is noise.
+    Each number is the full run minus a "base" run that only loads and sets up.
+    The cache starts with setup's leftovers, same as in the GUI; over 1000+
+    accesses that's noise.
     """
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
     out_path = os.path.join(ROOT, "results", "instructions.csv" if build == "src/measure.asm"

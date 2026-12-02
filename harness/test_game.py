@@ -5,23 +5,12 @@
   python3 harness/test_game.py --seed 7     different random walls (default seed 1)
   python3 harness/test_game.py --shots DIR  also save a screenshot after every scored run
 
-It drives harness/DemoDriver.java turn by turn (keys in, memory out), so it tests the
-demo exactly as a player uses it: the keyboard path, the frame loop, game.asm's rules,
-the panel's numbers and game_scores.csv.
-
-Rounds (every algorithm on every layout, and a random maze): the baseline run is checked
-against the Python reference (status, cells expanded, path steps, the baseline's work and
-the mini map's numbers). Then random walls go down through the real keys, some on cells
-the rules forbid, some taken back, and after every key the maze and the walls-left count
-are checked against a model of the rules. Then the run: status, expanded, steps, work,
-score (work - baseline work, or BLOCKED), high score, the work bound (V and E match, and
-pops + scans + sifts never exceed the bound), and the line it wrote to game_scores.csv.
-
-Feature tests: the cursor stops at the border; Shift moves 4; the 30-wall budget and the
-31st wall being refused; taking a wall back; start, goal and original walls are off
-limits; n steps exactly one cell; r resets the run but keeps the walls; space pauses (and
-time stops); speed stays within 1..64 steps per frame; keys are ignored while a baseline
-plays; c clears your walls; l cycles and wraps; m makes a random maze; q quits.
+Drives harness/DemoDriver.java one command at a time (keys in, memory out), so the demo
+goes through the same keyboard path, frame loop and scoring a player sees.
+Each round checks the baseline against ref_search.py, places random walls through the keys
+(some forbidden, some taken back) and checks the maze against a model of game.asm's rules,
+then checks the run, its score, the work bound and the row it wrote to game_scores.csv.
+The feature tests check the rest of the controls; features() names each one.
 """
 from __future__ import annotations
 
@@ -107,20 +96,19 @@ class Game:
         return t, v["maze_start"], v["maze_goal"]
 
     def wait_baseline(self):
-        """Until the round has really started (or there's no path to play).
+        """Waits until the round has started (or there's no path to play).
 
-        demo_finished clears demo_gbase first, then pins the baseline to the mini
-        map, and only then sets gm_on, so demo_gbase alone isn't enough."""
+        demo_finished clears demo_gbase before it sets gm_on, so demo_gbase alone isn't enough."""
         for _ in range(4000):
             v = self.peek("demo_gbase", "gm_on", "gm_nopath")
             if v["demo_gbase"] == 0 and (v["gm_on"] or v["gm_nopath"]):
-                self.cmd("run:1500000")  # the grid's redraw for the player
+                self.cmd("run:1500000")  # let the grid redraw for the player
                 return
             self.cmd("run:200000")
         raise Fail("the baseline never finished")
 
     def wait_run(self):
-        """Until the player's run has ended and been scored (gm_last is set)."""
+        """Waits until the player's run has ended and been scored (gm_last is set)."""
         self.cmd("untilnot:srch_status=0,400000000")
         for _ in range(200):
             if self.peek("gm_last")["gm_last"] != GM_NONE:
@@ -184,7 +172,7 @@ def last_csv(workdir):
 
 
 def play_round(g: Game, workdir, algo, layout_name, rng, stats, label):
-    """A round has just started (baseline playing). Check it, play walls, run, check."""
+    """Checks a round that just started, places walls, then runs the search and checks the score."""
     g.wait_baseline()
     t0, s, goal = g.maze()
     base = ref.search(t0, s, goal, algo)

@@ -1,10 +1,8 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# variant_dialb.asm: which data layout and frontiers a measurement build uses. Only .eqv
-# lines, so it emits nothing. Include it right after the build_*.asm file.
-# This one: padding + Dial's buckets for Dijkstra and A*, the binary heap for Greedy, and the
-# table DP: Dial's change on its own (rung 4 also swaps in the 4-ary heap and rolling DP).
+# variant_dialb.asm: .eqv choices for rung 2 plus Dial's buckets for Dijkstra and A*
+# and nothing else, to measure Dial on its own.
 
 .eqv DATA_PAD		16
 .eqv FR_DIJ_INIT	dial_init

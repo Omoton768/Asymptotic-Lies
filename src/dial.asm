@@ -2,76 +2,39 @@
 # AI use: [fill in before submitting]
 #
 # dial.asm: Dial's bucket queue, the Dijkstra and A* frontier of the Dial
-# builds (variant_dialb.asm, variant_dial.asm and later rungs). It pops cells
-# in exactly the order heap.asm does, with no heap.
-# Module rules: prefix every label with dial_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
+# builds. It pops in heap.asm's order (lowest priority first, FIFO among
+# equals), so every stat but srch_sifts (0 here) matches the heap build.
+# Labels start with dial_, and the .data section must end in .text (or code
+# after the .include lands in the data segment).
 #
-# Why buckets can replace the heap. Every cell costs 0..9, so expanding a cell
-# popped at priority p pushes its neighbors at
-#   Dijkstra  g + w          in [p, p + 9]
-#   A*        g + w + h(n)   in [p, p + 10]: one move changes the Manhattan
-#             distance by exactly 1, so f grows by w - 1 .. w + 1, and A* only
-#             uses the heuristic when every cell costs at least 1 (search_init
-#             turns it off otherwise, and A* is then Dijkstra).
-# Nothing is ever pushed below the priority just popped, so the popped
-# priority never goes down, and every entry waiting has a priority in
-# [cur, cur + 10], where cur is the priority popped last. That window holds
-# 11 values, fewer than 16, so with bucket = priority & 15 a bucket never
-# holds two different priorities at once.
+# Costs are 0..9, so every push lands in [cur, cur + 10], cur being the last
+# priority popped. (For A* that needs every cost >= 1, since one move changes
+# h by exactly 1; search_init turns h off otherwise.) That's 11 values, so 16
+# buckets (priority & 15) never mix two priorities. Greedy can't use this: its
+# priority (h alone) can go down.
 #
-# Pop takes the oldest entry of the first non-empty bucket at or after cur:
-# lowest priority first, first-in-first-out within one priority. That is the
-# order of heap.asm's keys, (priority << 12) | push number, so the search pops
-# the same cells in the same order, stale duplicates included: expanded, peak,
-# path, pops and scans all match the heap build's. Nothing here sifts, so
-# srch_sifts stays 0.
-#
-# Greedy must never use this: its priority is h alone, which drops as the
-# search nears the goal, so the window above doesn't hold. The variants give
-# Greedy a heap.
-#
-# Layout. Bucket b is fr_buf + 2048*b: 1024 halfword entries (a cell number
-# fits in 16 bits), 8 per 16-byte cache line; 16 buckets fill fr_buf's 32 KB.
-# The entries waiting in bucket b are slots head[b] .. tail[b]-1, oldest first.
-#
-# Invariants:
-#   - every waiting entry has a priority in [dial_cur, dial_cur + 15]. The
-#     trace build checks each push (GUARD 51).
-#   - an empty bucket has head = tail = 0: pop resets both when it takes the
-#     last entry. So tail[b] == 0 is the whole emptiness test, and a bucket is
-#     always empty and reset before its slot is reused for priority + 16.
-#   - dial_total = entries in all buckets, so pop sees an empty frontier
-#     without scanning.
-# Capacity: between two resets a bucket holds one priority, and a cell is
-# pushed again only when its g strictly drops, which lowers its priority. So
-# between resets a bucket gets each cell at most once: at most 900 entries
-# (the open cells inside the wall border), under 1024. The trace build checks
-# each push (GUARD 52).
-#
-# Cost: push O(1). Pop O(1) plus the scan for the next non-empty bucket, and
-# since cur never moves back, all the scanning in one search adds up to
-# (last priority popped - first priority popped). One pop moves cur up at
-# most 10 times.
-# Interface: see queue.asm. Leaves; clobber only $t0-$t9 (and $v0 for pop).
+# Bucket b is fr_buf + 2048*b, 1024 halfword cell numbers. A bucket gets each
+# cell at most once between resets (a re-push lowers the cell's priority), so
+# it holds at most 900, one per interior cell. The trace build guards the
+# window and this limit (GUARD 51, 52).
+# Interface: see queue.asm. All three are leaves and clobber only $t0-$t9
+# (and $v0 for pop).
 
-# Offsets of the words below from dial_head, so one base register reaches all
-# of them. They must match the .data layout.
+# Offsets from dial_head, so one base register reaches all of it. They must
+# match the .data layout.
 .eqv DIAL_TAIL		64		# dial_tail - dial_head
 .eqv DIAL_CUR		128		# dial_cur - dial_head
 .eqv DIAL_TOTAL		132		# dial_total - dial_head
 
 	.data
 	.align 4			# 16-byte cache line boundary
-dial_head:	.word 0:16		# head[b]: slot of bucket b's oldest entry
-dial_tail:	.word 0:16		# tail[b]: slot one past its newest entry; 0 = empty
-dial_cur:	.word -1		# full priority of the bucket being drained; -1 until the first push
+dial_head:	.word 0:16		# head[b]: slot of the oldest entry
+dial_tail:	.word 0:16		# tail[b]: one past the newest entry; 0 = empty
+dial_cur:	.word -1		# full priority being drained; -1 until the first push
 dial_total:	.word 0			# entries in all buckets
 	.text
 
-# dial_init(): every bucket empty, total 0, cur unknown until the first push.
+# dial_init(): empty all buckets, zero the total, cur = -1.
 dial_init:
 	la	$t9, dial_head
 	move	$t0, $t9
@@ -87,21 +50,20 @@ dial_i_loop:
 	sw	$zero, DIAL_TOTAL($t9)
 	jr	$ra
 
-# dial_push(a0 = cell, a1 = priority, a2 = step cost, unused): append the cell
-# to bucket (priority & 15).
+# dial_push(a0 = cell, a1 = priority, a2 unused): append a0 to bucket a1 & 15.
 dial_push:
 	la	$t9, dial_head
 	lw	$t0, DIAL_CUR($t9)	# t0 = cur
-	bltz	$t0, dial_first		# first push of the search (the start)
+	bltz	$t0, dial_first		# first push (the start)
 dial_p_check:
 	subu	$t1, $a1, $t0
 	GUARD_LT ($t1, 16, 51)		# cur <= priority <= cur + 15 (unsigned)
 	sll	$t2, $a1, 2
 	andi	$t2, $t2, 60		# t2 = 4*b, b = priority & 15
-	addu	$t3, $t9, $t2		# t3 = &head[b]; tail[b] is DIAL_TAIL further
+	addu	$t3, $t9, $t2		# t3 = &head[b]
 	lw	$t4, DIAL_TAIL($t3)	# t4 = tail[b]
 	GUARD_LT ($t4, 1024, 52)	# bucket b has a free slot
-	sll	$t5, $t2, 9		# 2048*b: bucket b's offset in fr_buf
+	sll	$t5, $t2, 9		# 2048*b
 	sll	$t6, $t4, 1		# 2 bytes per entry
 	addu	$t5, $t5, $t6
 	sh	$a0, fr_buf($t5)	# append at the tail
@@ -116,8 +78,7 @@ dial_first:
 	sw	$a1, DIAL_CUR($t9)
 	j	dial_p_check
 
-# dial_pop() -> v0 = the oldest cell of the lowest non-empty bucket, or -1 if
-# every bucket is empty.
+# dial_pop(): v0 = oldest cell at the lowest waiting priority, -1 if empty.
 dial_pop:
 	la	$t9, dial_head
 	lw	$t0, DIAL_TOTAL($t9)
@@ -129,7 +90,7 @@ dial_pop:
 	andi	$t2, $t2, 60		# t2 = 4*b, b = cur & 15
 	addu	$t3, $t9, $t2		# t3 = &head[b]
 	lw	$t5, DIAL_TAIL($t3)	# t5 = tail[b]
-	beqz	$t5, dial_scan		# cur's bucket is empty: look further up
+	beqz	$t5, dial_scan		# cur's bucket is empty, scan up
 dial_take:
 	lw	$t4, 0($t3)		# t4 = head[b]
 	sll	$t6, $t2, 9		# 2048*b
