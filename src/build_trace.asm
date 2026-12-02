@@ -25,6 +25,19 @@
 	syscall
 .end_macro
 
+# COUNT(label): add 1 to an operation counter (srch_pops, srch_scans,
+# srch_sifts). The harness checks pops + scans + sifts against the bound.
+.macro COUNT (%lab)
+	lw	$k0, %lab
+	addiu	$k0, $k0, 1
+	sw	$k0, %lab
+.end_macro
+
+# Count the maze's open cells and moves (V, E) for the summary line.
+.macro TRACE_GRAPH
+	jal	srch_graph
+.end_macro
+
 # Print the final path as "p <cell>" lines.
 .macro TRACE_PATH
 	jal	srch_print_path

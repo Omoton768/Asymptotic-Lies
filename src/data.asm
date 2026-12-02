@@ -63,6 +63,19 @@ srch_frmax:	.word 0		# peak of srch_frcount
 path_len:	.word 0		# moves on the final path
 path_cost:	.word 0		# sum of entered-cell weights on the final path
 
+# ---- operation counts and graph size (the complexity bound) ----------------
+# Counted only in the demo and trace builds (the COUNT macro is empty in the
+# measurement build). Work = pops + scans + sifts, and for every algorithm it
+# can never exceed a bound worked out from V and E (stats.asm, harness):
+srch_pops:	.word 0		# cells taken off the frontier, stale ones included
+				# (DP: cells swept)
+srch_scans:	.word 0		# moves looked at from an expanded cell into an open cell
+srch_sifts:	.word 0		# heap entries moved one level by a push or a pop
+graph_v:	.word 0		# open cells (srch_graph)
+graph_e:	.word 0		# moves between open cells with the current move set
+graph_h:	.word 0		# floor(log2(E + 1)): the tallest a heap of E + 1 entries gets
+graph_r:	.word 0		# cells in the start-goal rectangle (what the DP sweep visits)
+
 # ---- DP sweep state ---------------------------------------------------------
 dp_cur:		.word 0		# next cell to compute
 dp_c0:		.word 0		# first column of the start->goal rectangle

@@ -62,6 +62,7 @@ dp_step:
 	lw	$v0, srch_status
 	bnez	$v0, dp_return
 	lw	$s0, dp_cur
+	COUNT	(srch_pops)		# one cell of the rectangle swept
 	sll	$t0, $s0, 2
 	lw	$t1, terrain($t0)
 	bltz	$t1, dp_advance		# wall: stays INF

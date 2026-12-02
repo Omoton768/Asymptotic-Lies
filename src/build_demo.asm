@@ -19,6 +19,19 @@
 	jal	rend_cell
 .end_macro
 
+# COUNT(label): add 1 to a counter word. The operation counters behind the
+# panel's complexity bound (srch_pops, srch_scans, srch_sifts). Uses $k0, which
+# nothing else in this program touches.
+.macro COUNT (%lab)
+	lw	$k0, %lab
+	addiu	$k0, $k0, 1
+	sw	$k0, %lab
+.end_macro
+
+# The trace build's graph-size hook: the demo calls srch_graph itself.
+.macro TRACE_GRAPH
+.end_macro
+
 # Measurement-only hooks: nothing to do in the demo.
 .macro TRACE_EXPAND (%cell)
 .end_macro

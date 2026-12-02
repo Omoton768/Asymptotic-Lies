@@ -101,6 +101,39 @@ def parse_trace(text: str) -> dict:
     return dict(order=order, path=path, summary=summary)
 
 
+def graph_size(terrain, start, goal, moves) -> dict:
+    """V, E, H, R exactly as srch_graph computes them (see search.asm)."""
+    t = ref.enforce_border(terrain)
+    offs = ref.neighbor_offsets(moves)
+    v = sum(1 for x in t if x != ref.WALL)
+    e = sum(1 for i, x in enumerate(t) if x != ref.WALL for o in offs if t[i + o] != ref.WALL)
+    h = (e + 1).bit_length() - 1
+    dr, dc = goal // 32 - start // 32, goal % 32 - start % 32
+    r = (dr + 1) * (dc + 1) if dr >= 0 and dc >= 0 else 0
+    return dict(v=v, e=e, h=h, r=r)
+
+
+def work_bound(algo: str, g: dict) -> int:
+    """Upper bound on pops + scans + sifts (the panel shows the same number).
+
+    scans <= E: a move is looked at once, when the cell it starts from is expanded.
+    BFS:   each cell is pushed at most once, so pops <= V.            bound V + E
+    DFS, 0-1 BFS: every push but the start's follows a scan, so
+           pops <= pushes <= E + 1.                                     bound 2E + 1
+    heap:  same pops, plus each push and pop moves an entry at most H
+           levels in a heap of at most E + 1 entries.                  bound 2E + 1 + 2(E + 1)H
+    DP:    sweeps the start-goal rectangle once.                        bound R
+    """
+    v, e, h, r = g["v"], g["e"], g["h"], g["r"]
+    if algo == "bfs":
+        return v + e
+    if algo in ("dfs", "01bfs"):
+        return 2 * e + 1
+    if algo in ("dijkstra", "astar", "greedy"):
+        return 2 * e + 1 + 2 * (e + 1) * h
+    return r
+
+
 def expected(terrain, start, goal, algo, moves) -> ref.Result:
     return ref.search(terrain, start, goal, algo, moves)
 
@@ -206,7 +239,17 @@ def main(argv: list[str]) -> int:
             label = f"{name:9s} {algo}{' rd' if moves else ''}"
             try:
                 out, _ = run_mars(prefix, "src/trace.asm", args)
-                problems = diff(parse_trace(out), expected(t, s, g, algo, moves))
+                tr = parse_trace(out)
+                problems = diff(tr, expected(t, s, g, algo, moves))
+                gs = graph_size(t, s, g, moves)
+                sm = tr["summary"]
+                if (sm.get("v"), sm.get("e")) != (gs["v"], gs["e"]):
+                    problems.append(f"graph size: mips v={sm.get('v')} e={sm.get('e')} python v={gs['v']} e={gs['e']}")
+                work = sm.get("pops", 0) + sm.get("scans", 0) + sm.get("sifts", 0)
+                bound = work_bound(algo, gs)
+                if work > bound:
+                    problems.append(f"work {work} exceeds its bound {bound}")
+                label += f"  work {work:5d} / bound {bound:6d} ({100 * work / bound:5.1f}%)" if bound else ""
             except Exception as e:  # noqa: BLE001
                 problems = [f"run failed: {e}"]
             if problems:

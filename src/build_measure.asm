@@ -15,5 +15,12 @@
 .macro TRACE_PATH
 .end_macro
 
+# Operation counters: empty here, so they cost the measured search nothing.
+.macro COUNT (%lab)
+.end_macro
+
+.macro TRACE_GRAPH
+.end_macro
+
 .macro SLEEP (%ms)
 .end_macro
