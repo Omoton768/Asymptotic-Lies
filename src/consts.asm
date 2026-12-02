@@ -88,8 +88,10 @@
 
 # ---- stump-the-search game ----------------------------------------------------
 .eqv GAME_WALLS		30		# walls a player may add per round
-.eqv GAME_STEP_PTS	2		# game score: points per step of the path found
-					# (also spelled out in stats.asm's st_cg4 line)
+.eqv GAME_STEP_PTS	2		# a run's work = cells expanded + this per path step
+					# (also spelled out on the panel's rules line)
+.eqv GM_NONE		0x80000000	# gm_last: no run scored yet this round
+.eqv GM_BLOCKED		0x80000001	# gm_last: the last run found no path
 
 # ---- MMIO (Keyboard and Display MMIO Simulator) -----------------------------
 # Base 0xFFFF0000: +0 receiver control, +4 receiver data,

@@ -102,7 +102,7 @@ Across all 54 cases, batching saves 7–35% of instructions. The cheaper the wor
 
 ## 6. The game: how much can 30 walls hurt each algorithm?
 
-Big-O is a worst-case bound, and the game asks players to build worst cases. `harness/stump.py` plays it greedily: it adds one wall at a time, each time the wall that raises the game score (expanded + 2 × steps) the most, keeping the goal reachable and following the game's rules. Every final maze was re-run in MARS and agrees. Cells expanded, before → after:
+Big-O is a worst-case bound, and the game asks players to build worst cases. `harness/stump.py` plays it greedily: it adds one wall at a time, each time the wall that raises the game score the most (the run's work, expanded + 2 × steps, minus the baseline's), keeping the goal reachable and following the game's rules. Every final maze was re-run in MARS and agrees. Cells expanded, before → after:
 
 | maze | BFS | DFS | Dijkstra | A* | Greedy |
 |---|---|---|---|---|---|

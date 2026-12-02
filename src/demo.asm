@@ -358,7 +358,7 @@ demo_fin_base:				# the baseline just finished
 	li	$t1, ST_FOUND
 	bne	$t0, $t1, demo_fin_nopath	# no path even now: nothing to play
 	jal	demo_pin		# baseline on the mini map
-	jal	gm_score		# the baseline is scored like every other run
+	jal	gm_work		# the baseline's work: what every run is scored against
 	move	$a0, $v0
 	jal	gm_begin		# round on: the cursor shows from here
 	jal	demo_restart		# clean grid for the player

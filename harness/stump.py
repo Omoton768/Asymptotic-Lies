@@ -5,8 +5,8 @@
 
 Big-O is a worst-case bound; the game asks players to build worst cases. This plays the
 game the greedy way: add one wall at a time, each time the wall that raises the game's
-score (expanded + 2 x path steps) the most, keeping the goal reachable, using the same
-rules as game.asm (only cells that were open, never the start or goal, at most 30).
+score the most (the run's work, expanded + 2 x path steps, minus the baseline's work),
+keeping the goal reachable, using the same rules as game.asm (only cells that were open, never the start or goal, at most 30).
 Greedy isn't optimal, so these are lower bounds on how stumpable each algorithm is.
 Candidates each round are the cells the current search expanded (a wall anywhere else
 can't change what it does until it reaches that cell... except by blocking it, which
@@ -37,7 +37,7 @@ ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy"]
 MAZES = ["empty", "open", "loops", "weighted"]
 
 
-def score(r) -> int:
+def work(r) -> int:
     return r.expanded + STEP_PTS * r.steps if r.status == "found" else -1
 
 
@@ -54,9 +54,9 @@ def stump(terrain, start, goal, algo):
             t[c] = ref.WALL
             r = ref.search(t, start, goal, algo)
             t[c] = old
-            if r.status == "found" and (best is None or score(r) > score(best)):
+            if r.status == "found" and (best is None or work(r) > work(best)):
                 best, best_cell = r, c
-        if best is None or score(best) <= score(cur):
+        if best is None or work(best) <= work(cur):
             break                                    # no single wall helps any more
         t[best_cell] = ref.WALL
         walls.append(best_cell)
@@ -87,7 +87,7 @@ def main() -> int:
     ap.add_argument("--algos", default=",".join(ALGOS))
     a = ap.parse_args()
     rows = []
-    print(f"{'maze':9s} {'algorithm':9s} {'walls':>5s} {'expanded':>15s} {'steps':>11s} {'score':>11s} {'x expanded':>10s}")
+    print(f"{'maze':9s} {'algorithm':9s} {'walls':>5s} {'expanded':>15s} {'steps':>11s} {'game score':>10s} {'x expanded':>10s}")
     for maze in a.mazes.split(","):
         terrain, start, goal = read_bin(os.path.join(ROOT, "src", "mazes", maze + ".bin"))
         for algo in a.algos.split(","):
@@ -95,12 +95,12 @@ def main() -> int:
             ok = verify(t, start, goal, algo, best) if a.verify else None
             ratio = best.expanded / base.expanded
             print(f"{maze:9s} {algo:9s} {len(walls):5d} {base.expanded:6d} -> {best.expanded:5d} "
-                  f"{base.steps:4d} -> {best.steps:4d} {score(base):4d} -> {score(best):4d} {ratio:9.2f}x"
+                  f"{base.steps:4d} -> {best.steps:4d} {work(best) - work(base):+10d} {ratio:9.2f}x"
                   + ("" if ok is None else ("  MARS agrees" if ok else "  MARS DISAGREES")))
             rows.append(dict(maze=maze, algorithm=algo, walls=len(walls),
-                             base_expanded=base.expanded, base_steps=base.steps, base_score=score(base),
-                             expanded=best.expanded, steps=best.steps, score=score(best),
-                             expanded_ratio=round(ratio, 2), score_ratio=round(score(best) / score(base), 2),
+                             base_expanded=base.expanded, base_steps=base.steps, base_work=work(base),
+                             expanded=best.expanded, steps=best.steps, work=work(best),
+                             score=work(best) - work(base), expanded_ratio=round(ratio, 2),
                              mars_checked="" if ok is None else ok, wall_cells=" ".join(map(str, walls))))
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
     out = os.path.join(ROOT, "results", "stump.csv")

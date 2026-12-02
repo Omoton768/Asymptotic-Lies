@@ -25,13 +25,13 @@ Open only the entry file (`demo.asm`, `measure.asm` or `trace.asm`). Its `.inclu
 
 **The game: stump the search.** The demo opens straight into a round, with A* on the LOOPS maze. Each round goes like this:
 
-1. **Baseline.** The algorithm solves the maze as it is. This run plays at top speed (other keys are ignored for that second), then it's pinned to the mini map in the bottom-right corner and scored.
+1. **Baseline.** The algorithm solves the maze as it is. This run plays at top speed (other keys are ignored for that second), then it's pinned to the mini map in the bottom-right corner. Its **work** (below) is what you're trying to beat.
 2. **Your walls.** You get 30. Move the pink cursor with `w a s d` and press `x` to add a wall, or `x` on one of your red walls to take it back. Original walls, the start and the goal can't be touched.
-3. **Run.** Press `space` to run the search on your maze. Your score is the number of cells it had to expand plus 2 points for every step of the path it found: **score = EXPANDED + 2 × STEPS**, both shown on the panel. The baseline is scored the same way, so you can see how much worse you made things.
+3. **Run.** Press `space` to run the search on your maze. A run's **work** is the cells it had to expand plus 2 for every step of the path it found (**work = EXPANDED + 2 × STEPS**, both on the panel). Your **score is how much more work that is than the baseline's**: **score = YOUR WORK − BASE WORK**. Every round starts at 0. Walls that make the search work harder push it up (shown as +N in gold); walls that accidentally make its job easier push it negative (in red).
 
-The best walls do two things: they make the search waste effort, and they force a long detour. Detours are where the points are against BFS and Dijkstra, which explore nearly everything anyway; Greedy (`5`) and A* (`4`) are fast only on friendly mazes, and a few well-placed walls can triple their work. The goal must stay reachable: a run that finds no path scores nothing (BLOCKED). If the algorithm can't solve the maze at all (the DP sweep only moves right or down, so it needs the DP layout), the panel says NO PATH and you pick another algorithm or maze.
+The best walls do two things: they make the search waste effort, and they force a long detour. Detours are where the points are against BFS and Dijkstra, which explore nearly everything anyway; Greedy (`5`) and A* (`4`) are fast only on friendly mazes, and a few well-placed walls can triple their work. The goal must stay reachable: a run that finds no path doesn't count (BLOCKED). If the algorithm can't solve the maze at all (the DP sweep only moves right or down, so it needs the DP layout), the panel says NO PATH and you pick another algorithm or maze.
 
-Your high score is the best of every round since the program started. Every scored run is logged to `game_scores.csv` (algorithm, maze, walls used, status, cells expanded, path steps, score, and the round's baseline expanded, steps and score), so you can see how much your walls changed the search's work. `results/README.md` (section 6) has what a greedy wall-placing player manages, for comparison. To change the points per step, edit `GAME_STEP_PTS` in `consts.asm`.
+Your high score is the best score of every round since the program started (it starts at 0). Every run is logged to `game_scores.csv`: algorithm, maze, walls used, status, cells expanded, path steps, work, score (empty for a blocked run), and the round's baseline expanded, steps and work, so you can see how much your walls changed the search's work. `results/README.md` (section 6) has what a greedy wall-placing player manages, for comparison. To change the points per step, edit `GAME_STEP_PTS` in `consts.asm`.
 
 | Key | Action |
 |-----|--------|
@@ -53,8 +53,8 @@ Letters work in either case (Shift only matters for the jump). Keys are handled 
 - **Right column, top:** the algorithm's name in large text, its full name, and the maze.
 - **COMPLEXITY:** its time and space complexity, its frontier, and whether it's optimal. Below that, the current maze's size (V open cells, E possible moves, H the heap's height, or R the DP sweep's rectangle), the algorithm's **exact work bound** for this maze (the formula and its value, e.g. V + E = 483 + 1,032 = 1,515 for BFS on LOOPS), and **OPS USED**: the frontier pops, moves looked at and heap sifts so far, with the percentage of the bound. The count can never pass the bound (see `results/README.md`, section 1).
 - **LIVE RUN:** status (FOUND green, NO PATH red), cells expanded, frontier size and its peak, path steps and cost, the run's time in ms (wall-clock while running, pauses excluded), and steps per frame.
-- **GAME:** your score in large text, the baseline score, walls left, your high score and the round's state.
-- **COLOR KEY**, and at the bottom the round's **baseline run** as a mini map, with its algorithm, cells expanded, steps and score beside it.
+- **GAME:** your score in large text (+N, 0 or −N), your last run's work, the baseline's work, walls left, your high score and the round's state.
+- **COLOR KEY**, and at the bottom the round's **baseline run** as a mini map, with its algorithm, cells expanded, steps and work beside it.
 - **Bottom strip:** the game's rules and the controls, keys highlighted.
 
 The text is 5×7 pixels on a 512×512 display. If your screen has room, Tools → Bitmap Display with unit width and height **2** and display width and height **1024** shows the same picture at double size: the program draws the same 512×512 pixels either way.

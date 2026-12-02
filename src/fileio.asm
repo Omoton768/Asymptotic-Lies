@@ -19,7 +19,7 @@
 fio_csv_name:	.asciiz "results.csv"
 fio_csv_head:	.asciiz "algorithm,moves,status,expanded,peak_frontier,path_steps,path_cost\n"
 fio_score_name:	.asciiz "game_scores.csv"
-fio_score_head:	.asciiz "algorithm,maze,walls_used,status,expanded,path_steps,score,baseline_expanded,baseline_steps,baseline_score\n"
+fio_score_head:	.asciiz "algorithm,maze,walls_used,status,expanded,path_steps,work,score,baseline_expanded,baseline_steps,baseline_work\n"
 fio_s_4way:	.asciiz "4way"
 fio_s_rd:	.asciiz "rightdown"
 fio_s_running:	.asciiz "running"
@@ -34,10 +34,12 @@ fio_peek:	.space 4
 	.align 2
 fio_g_maze:	.word 0		# address of the maze's name (asciiz, may end in spaces)
 fio_g_walls:	.word 0		# walls the player added
-fio_g_score:	.word 0		# this run's score (0 if it found no path)
+fio_g_work:	.word 0		# this run's work: expanded + 2 per path step
+fio_g_score:	.word 0		# its score: work - baseline work (negative if the walls
+				# made the search easier); 0x80000001 = blocked, logged empty
 fio_g_bexp:	.word 0		# the round's baseline: cells expanded
 fio_g_bsteps:	.word 0		#   path steps
-fio_g_bscore:	.word 0		#   score
+fio_g_bwork:	.word 0		#   work
 fio_digits:	.space 12
 fio_line:	.space 256
 	.text
@@ -163,8 +165,8 @@ fio_ar_moves:
 
 # fio_append_score() -> v0 = 0 / -1. Appends one line for the run that just
 # ended to game_scores.csv (the game logs every scored run, blocked ones too):
-#   algorithm,maze,walls_used,status,expanded,path_steps,score,
-#   baseline_expanded,baseline_steps,baseline_score
+#   algorithm,maze,walls_used,status,expanded,path_steps,work,score,
+#   baseline_expanded,baseline_steps,baseline_work
 # The run's own numbers come from the search's counters (data.asm); the
 # game's come from the fio_g_* words above.
 fio_append_score:
@@ -202,8 +204,14 @@ fio_append_score:
 	lw	$a0, path_len
 	jal	fio_num
 	jal	fio_comma
-	lw	$a0, fio_g_score
+	lw	$a0, fio_g_work
 	jal	fio_num
+	jal	fio_comma
+	lw	$a0, fio_g_score
+	li	$t0, GM_BLOCKED
+	beq	$a0, $t0, fio_as_noscore	# blocked: leave the score empty
+	jal	fio_num
+fio_as_noscore:
 	jal	fio_comma
 	lw	$a0, fio_g_bexp
 	jal	fio_num
@@ -211,7 +219,7 @@ fio_append_score:
 	lw	$a0, fio_g_bsteps
 	jal	fio_num
 	jal	fio_comma
-	lw	$a0, fio_g_bscore
+	lw	$a0, fio_g_bwork
 	jal	fio_num
 	la	$a0, fio_score_name
 	jal	fio_flush
@@ -295,10 +303,16 @@ fio_touch:
 fio_t_done:
 	jr	$ra
 
-# fio_num(a0 = value >= 0): append its digits at s0.
+# fio_num(a0 = value, may be negative): append it at s0.
 fio_num:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
+	bgez	$a0, fio_n_pos		# negative (a score): '-' then the magnitude
+	li	$t0, 45
+	sb	$t0, 0($s0)
+	addiu	$s0, $s0, 1
+	subu	$a0, $zero, $a0
+fio_n_pos:
 	move	$a1, $s0
 	jal	fio_itoa
 	move	$s0, $v0

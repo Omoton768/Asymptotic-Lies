@@ -23,8 +23,9 @@
 #     y  47  COMPLEXITY (values at x 412): time, space, frontier, optimal, V/E/H, the work
 #            bound's formula, its value for this maze, and the work so far
 #     y 152  LIVE RUN: status, expanded, frontier, peak, steps, cost, time, speed
-#     y 257  GAME: score (2x), baseline, walls left, high score, round
-#     y 340  COLOR KEY (two columns)
+#     y 257  GAME: score (2x: your work minus the baseline's), your work,
+#            base work, walls left, high score, round
+#     y 345  COLOR KEY (two columns)
 #     y 410  the round's baseline run: mini map at x 358, its numbers at x 458
 #   bottom strip, x 4..346, y 357..: the game in two lines, then the controls
 #
@@ -79,7 +80,8 @@ st_l_ms:	.asciiz "TIME (MS)"
 st_l_speed:	.asciiz "STEPS/FRAME"
 st_h_game:	.asciiz "GAME"
 st_l_score:	.asciiz "SCORE"
-st_l_base:	.asciiz "BASELINE"
+st_l_base:	.asciiz "BASE WORK"
+st_l_work:	.asciiz "YOUR WORK"
 st_l_left:	.asciiz "WALLS LEFT"
 st_l_high:	.asciiz "HIGH SCORE"
 st_l_round:	.asciiz "ROUND"
@@ -95,7 +97,7 @@ st_lg7:		.asciiz "COSTLY"
 st_l_pin:	.asciiz "BASELINE"
 st_l_pexp:	.asciiz "EXPANDED"
 st_l_psteps:	.asciiz "STEPS"
-st_l_pscore:	.asciiz "SCORE"
+st_l_pscore:	.asciiz "WORK"
 # bottom strip
 st_c_title:	.asciiz "STUMP THE SEARCH"
 st_c_k0:	.asciiz "WASD"
@@ -123,8 +125,8 @@ st_c_algos:	.asciiz "1 BFS  2 DFS  3 DIJKSTRA  4 A*  5 GREEDY"
 st_c_algos2:	.asciiz "6 0-1 BFS  7 DP SWEEP"
 # the two lines under the title: playing, or no path to play (57 characters,
 # padded so each covers the other)
-st_m_p0:	.asciiz "ADD WALLS SO THE SEARCH DOES MORE WORK, THEN RUN IT.     "
-st_m_p1:	.asciiz "SCORE = EXPANDED + 2 X STEPS. BLOCKING THE GOAL SCORES 0."
+st_m_p0:	.asciiz "ADD WALLS SO THE SEARCH WORKS HARDER. KEEP THE GOAL OPEN."
+st_m_p1:	.asciiz "SCORE = YOUR WORK - BASE WORK. WORK = EXPANDED + 2xSTEPS "
 st_m_n0:	.asciiz "NO PATH: THIS ALGORITHM CANNOT REACH THE GOAL HERE.      "
 st_m_n1:	.asciiz "PICK ANOTHER ALGORITHM (1-7) OR MAZE (L, M).             "
 # ---- values ---------------------------------------------------------------
@@ -211,19 +213,20 @@ st_static:
 	.word st_l_speed, ST_X, 242, COL_DIM
 	.word st_h_game, ST_X, 257, COL_ACCENT
 	.word st_l_score, ST_X, 274, COL_DIM
-	.word st_l_base, ST_X, 288, COL_DIM
-	.word st_l_left, ST_X, 299, COL_DIM
-	.word st_l_high, ST_X, 310, COL_DIM
-	.word st_l_round, ST_X, 321, COL_DIM
-	.word st_h_key, ST_X, 340, COL_ACCENT
-	.word st_lg0, 368, 353, COL_TEXT
-	.word st_lg1, 444, 353, COL_TEXT
-	.word st_lg2, 368, 364, COL_TEXT
-	.word st_lg3, 444, 364, COL_TEXT
-	.word st_lg4, 368, 375, COL_TEXT
-	.word st_lg5, 444, 375, COL_TEXT
-	.word st_lg6, 368, 386, COL_TEXT
-	.word st_lg7, 444, 386, COL_TEXT
+	.word st_l_work, ST_X, 288, COL_DIM
+	.word st_l_base, ST_X, 299, COL_DIM
+	.word st_l_left, ST_X, 310, COL_DIM
+	.word st_l_high, ST_X, 321, COL_DIM
+	.word st_l_round, ST_X, 332, COL_DIM
+	.word st_h_key, ST_X, 345, COL_ACCENT
+	.word st_lg0, 368, 358, COL_TEXT
+	.word st_lg1, 444, 358, COL_TEXT
+	.word st_lg2, 368, 369, COL_TEXT
+	.word st_lg3, 444, 369, COL_TEXT
+	.word st_lg4, 368, 380, COL_TEXT
+	.word st_lg5, 444, 380, COL_TEXT
+	.word st_lg6, 368, 391, COL_TEXT
+	.word st_lg7, 444, 391, COL_TEXT
 	.word st_l_pin, ST_PX, 410, COL_ACCENT
 	.word st_c_k0, ST_CX, 404, COL_ACCENT
 	.word st_c_d0, 40, 404, COL_TEXT
@@ -254,19 +257,19 @@ st_rules:
 	.word ST_X, 56, 150
 	.word ST_X, 161, 150
 	.word ST_X, 266, 150
-	.word ST_X, 349, 150
+	.word ST_X, 354, 150
 	.word ST_CX, 397, 342
 	.word 0
 # color key swatches: (x, y, color), 0-terminated
 st_swatches:
-	.word ST_X, 353, COL_START
-	.word 434, 353, COL_GOAL
-	.word ST_X, 364, COL_WALL
-	.word 434, 364, COL_MYWALL
-	.word ST_X, 375, 0x002ECCA4
-	.word 434, 375, 0x005665B0
-	.word ST_X, 386, COL_PATH
-	.word 434, 386, 0x00795F49
+	.word ST_X, 358, COL_START
+	.word 434, 358, COL_GOAL
+	.word ST_X, 369, COL_WALL
+	.word 434, 369, COL_MYWALL
+	.word ST_X, 380, 0x002ECCA4
+	.word 434, 380, 0x005665B0
+	.word ST_X, 391, COL_PATH
+	.word 434, 391, 0x00795F49
 	.word 0
 # 5x7 font for ASCII 32..90 (space .. Z), 8 bytes per glyph: rows top to
 # bottom, bit 4 = leftmost pixel, 8th byte unused. Lowercase is drawn as
@@ -619,8 +622,8 @@ st_draw_pin:
 #   0 algorithm (name, complexity text)   1 maze   2 V   3 E   4 H or R
 #   5 bound   6 ops used   7 percent   8 status   9 expanded   10 frontier
 #   11 peak   12 steps   13 cost   14 time   15 speed   16 score
-#   17 baseline   18 walls left   19 high score   20 round   21 game lines
-#   22 baseline run caption
+#   17 base work   18 walls left   19 high score   20 round   21 game lines
+#   22 baseline run caption   23 your work
 st_draw:
 	addiu	$sp, $sp, -20
 	sw	$ra, 16($sp)
@@ -750,7 +753,7 @@ st_d9:
 	li	$t2, 60
 	jal	st_field
 
-	li	$s1, -1			# 16: score, 2x (-1 none yet, -2 blocked)
+	li	$s1, GM_NONE		# 16: score, 2x (signed; GM_NONE, GM_BLOCKED)
 	lw	$t0, gm_on
 	beqz	$t0, st_d16v
 	lw	$s1, gm_last
@@ -765,22 +768,31 @@ st_d16v:
 	li	$a1, 270
 	jal	st_text2
 st_d17:
-	li	$a2, -1			# 17: baseline score, once the round is on
+	li	$a2, -1			# 23: your last run's work
+	lw	$t0, gm_on
+	beqz	$t0, st_d23v
+	lw	$a2, gm_wlast
+st_d23v:
+	li	$a1, 288
+	li	$a3, COL_TEXT
+	li	$t2, 92
+	jal	st_field
+	li	$a2, -1			# 17: the baseline's work, once the round is on
 	lw	$t0, gm_on
 	beqz	$t0, st_d17v
 	lw	$a2, gm_base
 st_d17v:
-	li	$a1, 288
+	li	$a1, 299
 	li	$a3, COL_TEXT
 	li	$t2, 68
 	jal	st_field
 	lw	$a2, gm_left		# 18-19
-	li	$a1, 299
+	li	$a1, 310
 	li	$a3, COL_TEXT
 	li	$t2, 72
 	jal	st_field
 	lw	$a2, gm_high
-	li	$a1, 310
+	li	$a1, 321
 	li	$a3, COL_ACCENT
 	li	$t2, 76
 	jal	st_field
@@ -792,7 +804,7 @@ st_d17v:
 	sll	$t0, $s1, 2
 	lw	$a2, st_round_tab($t0)
 	lw	$a3, st_round_col($t0)
-	li	$a1, 321
+	li	$a1, 332
 	jal	st_value
 st_d21:
 	lw	$s1, gm_nopath		# 21: the two lines under the title
@@ -959,8 +971,10 @@ st_small:
 st_sm_same:
 	jr	$ra
 
-# st_score_text(a0 = score, or -1 none yet, -2 blocked) -> v0 = 7 characters
-# for the 2x score (right-aligned), a3 = its color. Leaf.
+# st_score_text(a0 = score, or GM_NONE / GM_BLOCKED) -> v0 = 7 characters for
+# the 2x score (right-aligned, with a sign), a3 = its color. Leaf.
+#   GM_NONE "-" (dim)   GM_BLOCKED "BLOCKED" (red)   > 0 "+123" (gold)
+#   0 "0" (text)   < 0 "-45" (red: the walls made the search's job easier)
 st_score_text:
 	la	$v0, st_big
 	li	$t1, 32
@@ -972,8 +986,8 @@ st_score_text:
 	sb	$t1, 5($v0)
 	sb	$t1, 6($v0)
 	sb	$zero, 7($v0)
-	li	$t0, -2
-	bne	$a0, $t0, st_sc_num
+	li	$t0, GM_BLOCKED
+	bne	$a0, $t0, st_sc_none
 	li	$t1, 66			# BLOCKED
 	sb	$t1, 0($v0)
 	li	$t1, 76
@@ -990,12 +1004,24 @@ st_score_text:
 	sb	$t1, 6($v0)
 	li	$a3, COL_BAD
 	jr	$ra
-st_sc_num:
-	li	$a3, COL_DIM
-	li	$t1, 45			# '-'
+st_sc_none:
+	li	$t0, GM_NONE
+	bne	$a0, $t0, st_sc_num
+	li	$t1, 45			# '-': nothing scored yet
 	sb	$t1, 6($v0)
-	bltz	$a0, st_sc_done		# no score yet
+	li	$a3, COL_DIM
+	jr	$ra
+st_sc_num:
+	li	$t5, 43			# sign: '+' above 0, '-' below, none at 0
 	li	$a3, COL_ACCENT
+	bgtz	$a0, st_sc_mag
+	li	$t5, 0
+	li	$a3, COL_TEXT
+	beqz	$a0, st_sc_mag
+	li	$t5, 45
+	li	$a3, COL_BAD
+	subu	$a0, $zero, $a0		# magnitude
+st_sc_mag:
 	addiu	$t2, $v0, 6		# digits from the right
 	li	$t3, 10
 st_sc_dig:
@@ -1006,6 +1032,8 @@ st_sc_dig:
 	sb	$t4, 0($t2)
 	addiu	$t2, $t2, -1
 	bnez	$a0, st_sc_dig
+	beqz	$t5, st_sc_done
+	sb	$t5, 0($t2)		# the sign, just left of the digits
 st_sc_done:
 	jr	$ra
 
