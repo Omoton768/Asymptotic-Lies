@@ -1,18 +1,15 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
-# stack.asm: stack (DFS frontier).
-# Module rules: prefix every label with stk_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
+# stack.asm
 #
-# Buffer lives in data.asm (fr_buf, one word per entry; stk_top = count).
-# Invariant: entries are fr_buf[0 .. stk_top-1], newest on top.
-# DFS marks a cell visited when it is POPPED, so a cell can sit on the stack
-# more than once; the search skips the stale copies. Still at most
-# 1 + 4*900 pushes in total, well under 4096.
-# Interface: see queue.asm. Leaves; clobber only $t0-$t1 (and $v0 for pop).
+# Array stack, the DFS frontier.
+# Labels start with stk_ (all files share one namespace). A .data section here
+# must end in .text, or code after the .include silently goes into .data.
+#
+# Entries are fr_buf[0 .. stk_top-1] (data.asm), newest on top. DFS can push a
+# cell more than once, but a search makes at most 1 + 4*900 pushes, so the
+# buffer never fills.
+# Interface: see queue.asm. The routines are leaves and clobber only $t0-$t1.
 
 	.text
 

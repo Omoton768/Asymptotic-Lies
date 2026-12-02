@@ -1,25 +1,17 @@
 """Write maze files for MARS into src/mazes/.
 
 Run from the repo root:   python3 tools/gen_maze.py
-It regenerates the standard set (same seeds -> same mazes every time). The
-generated files are committed so nobody else has to run this.
+The seeds are fixed, so every run writes the same mazes. The output is committed.
 
-Every maze follows the contract the MIPS code relies on:
-  - 32x32 grid, cell i = r*32 + c (row-major, 1024 cells)
-  - terrain[i] = -1 for a wall, otherwise the cost of ENTERING that cell (0..9)
-  - the outer ring (row 0, row 31, col 0, col 31) is always wall, so the search
-    never needs bounds checks: a neighbor of an open cell is always on the grid
+Every maze keeps the contract the MIPS code relies on:
+  - 32x32 grid, row-major, cell i = r*32 + c
+  - terrain[i] = -1 for a wall, otherwise the cost of entering that cell (0..9)
+  - the outer ring is all wall, so the search never bounds-checks a neighbor
   - start and goal are open interior cells
 
-Two formats per maze:
-  name.asm  terrain first, one .word line per grid row (32 values), then
-            maze_start and maze_goal. .include it right after imageBuffer.
-  name.bin  the same 1026 words as raw little-endian 32-bit ints
-            (terrain[0..1023], start, goal). Loaded at runtime by fileio.asm.
-
-The perfect-maze carver is the same randomized depth-first "recursive
-backtracker" as the Python reference's Grid.generate_maze, run on a 31x31
-room lattice so the border stays solid.
+name.asm holds terrain (one .word line per row), maze_start and maze_goal; .include it
+right after imageBuffer. name.bin is the same 1026 words as little-endian 32-bit ints,
+loaded at runtime by fileio.asm. bank.asm holds every layout for the demo's L key.
 """
 
 from __future__ import annotations
@@ -51,7 +43,7 @@ def blank(fill: int) -> list[int]:
 
 
 def reachable(t: list[int], start: int, goal: int) -> bool:
-    """Plain BFS on open cells (used only to reject unsolvable random maps)."""
+    """True if goal can be reached from start through open cells (plain BFS)."""
     seen = [False] * N
     queue = [start]
     seen[start] = True
@@ -70,8 +62,9 @@ def reachable(t: list[int], start: int, goal: int) -> bool:
 
 
 def perfect(seed: int) -> tuple[list[int], int, int]:
-    """Recursive backtracker over rooms at odd (r, c) in 1..29: exactly one path
-    between any two open cells. Rows/cols 30 and 31 stay wall."""
+    """Perfect maze: exactly one path between any two open cells. Same recursive
+    backtracker as the Python reference's Grid.generate_maze, over rooms at odd
+    (r, c) in 1..29, so rows and cols 30 and 31 stay wall."""
     rng = random.Random(seed)
     t = [WALL] * N
     t[idx(1, 1)] = 1
@@ -110,7 +103,7 @@ def loops(seed: int, fraction: float = 0.15) -> tuple[list[int], int, int]:
 
 
 def costed(t: list[int], seed: int, cost_fn) -> list[int]:
-    """Give every open cell (except start/goal handled by the caller) a cost."""
+    """Give every open cell a cost from cost_fn(rng). The caller sets start and goal."""
     rng = random.Random(seed)
     return [WALL if v == WALL else cost_fn(rng) for v in t]
 
@@ -128,8 +121,7 @@ def right_down_ok(t: list[int], s: int, g: int) -> bool:
 
 
 def staircase_maze(seed: int) -> tuple[list[int], int, int]:
-    """A maze with loops plus one carved right/down staircase from start to
-    goal, so the DP sweep (right and down moves only) always has a route."""
+    """A loops maze plus a carved right/down staircase, so the DP sweep always has a route."""
     t, s, g = loops(seed, 0.30)
     rng = random.Random(seed + 2000)
     r, c = 1, 1
@@ -153,8 +145,8 @@ def with_costs(builder, seed: int, cost_fn):
 
 
 MAZES = {
-    # name: (builder, description). Every layout is a carved maze; they differ
-    # in how many shortcut walls are knocked out and in what cells cost.
+    # name: (builder, description). demo.asm, test_game.py and record_gifs.py
+    # expect these 7 layouts in this order.
     "perfect": (lambda: perfect(7), "perfect maze, unit costs (exactly one path)"),
     "loops": (lambda: loops(11), "maze with a few shortcuts, unit costs"),
     "empty": (lambda: loops(17, 0.65), "wide maze: most inner walls knocked out (shown as WIDE)"),
@@ -199,7 +191,7 @@ def write_bin(path: str, t: list[int], s: int, g: int) -> None:
 
 
 def read_bin(path: str) -> tuple[list[int], int, int]:
-    """Load a .bin maze (used by the harness)."""
+    """Load a .bin maze as (terrain, start, goal). The harness imports this."""
     with open(path, "rb") as f:
         data = f.read()
     if len(data) != 1026 * 4:
@@ -212,9 +204,8 @@ DISPLAY = {"empty": "WIDE"}  # on-screen names that differ from the file name
 
 
 def write_bank(path: str, mazes: list[tuple[str, list[int], int, int]]) -> None:
-    """Every maze in one data file for the demo's L key (no file I/O needed).
-    Each layout is 1026 words laid out like terrain/maze_start/maze_goal, so
-    switching is a plain copy. Labels are prefixed mzb_."""
+    """Write every layout as 1026 words in .bin order, so the demo's L key switches
+    layouts with a plain copy and no file I/O. Labels start with mzb_."""
     lines = [
         "# Maze bank for demo.asm: every standard layout, assembled into the program,",
         "# so the L key can switch layouts wherever MARS was launched from.",

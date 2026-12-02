@@ -1,0 +1,10 @@
+# Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
+#
+# trace_h4.asm: trace twin of measure_h4.asm. Check it with
+#   python3 harness/compare.py --trace src/trace_h4.asm
+
+	.include "consts.asm"
+	.include "build_trace.asm"
+	.include "variant_h4.asm"
+	.include "measure_main.asm"
+	.include "modules_soa.asm"

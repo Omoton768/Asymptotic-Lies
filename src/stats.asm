@@ -1,43 +1,17 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
-# stats.asm: the panel: what the algorithm is and what it costs (complexity
-# and the live work bound), the live run's numbers, the game's numbers, the
-# color key, the round's baseline run, and the controls, drawn as pixel text
-# on the Bitmap Display. Demo build only.
-# Module rules: prefix every label with st_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
+# stats.asm: the demo's side panel, drawn as text on the Bitmap Display. It
+# doesn't use the MMIO display window, which can stall or hang MARS.
 #
-# Why the bitmap and not the MMIO text window: MARS's MMIO display edits its
-# text box from the simulator thread one character at a time, which can stall
-# or hang MARS, and Assemble clears its ready bit so it can sit there blank.
-# The keyboard half of that tool is still how keys come in.
+# Labels start with st_ (all included files share one namespace), and data the
+# search touches goes in data.asm. The .data section must end in .text, or the
+# code after this file's .include lands in the data segment with no error.
 #
-# Layout (render.asm draws the grid, the panel background and the mini map).
-# Text is a 5x7 font, 6 pixels per character; "2x" text doubles every pixel
-# (12 pixels per character, 14 tall). Rows are 11 pixels apart.
-#   right column, x 358..508 (25 characters):
-#     y   4  algorithm name (2x), then its full name and the maze
-#     y  47  COMPLEXITY (values at x 412): time, space, frontier, optimal, V/E/H, the work
-#            bound's formula, its value for this maze, and the work so far
-#     y 152  LIVE RUN: status, expanded, frontier, peak, steps, cost, time, speed
-#     y 257  GAME: score (2x: your work minus the baseline's), your work,
-#            base work, walls left, high score, round
-#     y 345  COLOR KEY (two columns)
-#     y 410  the round's baseline run: mini map at x 358, its numbers at x 458
-#   bottom strip, x 4..346, y 357..: the game in two lines, then the controls
-#
-# The work bound: the search counts every frontier pop, every move it looks
-# at and every heap sift (srch_pops, srch_scans, srch_sifts), and srch_graph
-# counts the maze's open cells V and moves E. The total can never exceed the
-# bound shown (V+E for BFS, 2E+1 for DFS and 0-1 BFS, 2E+1+2(E+1)H for the
-# heap searches, R for the DP sweep); harness/compare.py checks that on every
-# maze. Big-O is that bound with the constants dropped.
-#
-# Each field remembers the value it last drew (st_last); st_draw only redraws
-# fields that changed, since every pixel store makes the display repaint.
+# Layout (render.asm draws the grid, the panel background and the mini map):
+#   text: 5x7 font, 6 pixels per character, rows 11 apart (2x: 12 per character)
+#   right column, x 358..508 (25 characters): name at y 4, COMPLEXITY at 47,
+#     LIVE RUN at 152, GAME at 257, COLOR KEY at 345, baseline run at 410
+#   bottom strip, x 4..346 from y 357: title (2x), two game lines, controls
 
 .eqv ST_X	358		# right column: labels
 .eqv ST_VX	412		# right column: text values (16 characters)
@@ -45,14 +19,14 @@
 .eqv ST_CX	4		# bottom strip: first column
 .eqv ST_CX2	178		# bottom strip: second column of keys
 .eqv ST_PX	458		# baseline run caption, beside the mini map
-.eqv ST_UNKNOWN	0x7FFFFFFF	# an st_last value that matches nothing: redraw
+.eqv ST_UNKNOWN	0x7FFFFFFF	# st_last value that forces a redraw
 .eqv ST_NFIELDS	24
 .eqv COL_RULE	0x002C3650	# section rules
 .eqv COL_BAD	0x00E94E5C	# "NO" and NO PATH
 
 	.data
 	.align 2
-st_last:	.space 96		# ST_NFIELDS words
+st_last:	.space 96		# each field's last drawn value
 st_num:		.space 12		# number-to-text scratch
 st_big:		.space 12		# 2x score text
 # ---- static text --------------------------------------------------------
@@ -271,18 +245,17 @@ st_swatches:
 	.word ST_X, 391, COL_PATH
 	.word 434, 391, 0x00795F49
 	.word 0
-# 5x7 font for ASCII 32..90 (space .. Z), 8 bytes per glyph: rows top to
-# bottom, bit 4 = leftmost pixel, 8th byte unused. Lowercase is drawn as
-# uppercase; anything else outside the range draws as a space.
+# 5x7 font for ASCII 32..90 (space to Z), 8 bytes per glyph: rows top to
+# bottom, bit 4 = leftmost pixel, 8th byte unused.
 st_font:
 	.byte 0, 0, 0, 0, 0, 0, 0, 0	# ' '
 	.byte 4, 4, 4, 4, 4, 0, 4, 0	# '!'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) '"'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) '#'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) '$'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# '"'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# '#'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# '$'
 	.byte 24, 25, 2, 4, 8, 19, 3, 0	# '%'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) '&'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) "'"
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# '&'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# "'"
 	.byte 2, 4, 8, 8, 8, 4, 2, 0	# '('
 	.byte 8, 4, 2, 2, 2, 4, 8, 0	# ')'
 	.byte 0, 4, 21, 14, 21, 4, 0, 0	# '*'
@@ -302,12 +275,12 @@ st_font:
 	.byte 14, 17, 17, 14, 17, 17, 14, 0	# '8'
 	.byte 14, 17, 17, 15, 1, 2, 12, 0	# '9'
 	.byte 0, 12, 12, 0, 12, 12, 0, 0	# ':'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) ';'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) '<'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# ';'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# '<'
 	.byte 0, 0, 31, 0, 31, 0, 0, 0	# '='
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) '>'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# '>'
 	.byte 14, 17, 1, 2, 4, 0, 4, 0	# '?'
-	.byte 0, 0, 0, 0, 0, 0, 0, 0	# (blank) '@'
+	.byte 0, 0, 0, 0, 0, 0, 0, 0	# '@'
 	.byte 14, 17, 17, 31, 17, 17, 17, 0	# 'A'
 	.byte 30, 17, 17, 30, 17, 17, 30, 0	# 'B'
 	.byte 14, 17, 16, 16, 16, 17, 14, 0	# 'C'
@@ -337,12 +310,10 @@ st_font:
 	.align 2
 	.text
 
-# ST_GLYPH: t0 = a character -> t2 = address of its 7 font rows. A macro, not
-# a routine, so st_text and st_text2 stay leaves (a jal would overwrite their
-# $ra). Lowercase is drawn as uppercase; anything outside ' '..'Z' as a space.
-# Clobbers $t0, $t1, $t2.
+# ST_GLYPH: t2 = address of the font rows for the character in t0. It is a
+# macro so st_text and st_text2 stay leaves. Clobbers $t0, $t1, $t2.
 .macro ST_GLYPH
-	addiu	$t1, $t0, -97		# lowercase -> uppercase
+	addiu	$t1, $t0, -97		# lowercase to uppercase
 	sltiu	$t1, $t1, 26
 	beqz	$t1, st_g_upper
 	addiu	$t0, $t0, -32
@@ -352,29 +323,28 @@ st_g_upper:
 	bnez	$t1, st_g_known
 	li	$t0, 0			# no glyph: a space
 st_g_known:
-	sll	$t0, $t0, 3		# 8 bytes per glyph
+	sll	$t0, $t0, 3
 	la	$t2, st_font
 	addu	$t2, $t2, $t0
 .end_macro
 
 # st_text(a0 = x, a1 = y, a2 = string, a3 = color): draw text at pixel (x, y),
-# 6 pixels per character, background included so it overwrites old text.
-# Leaf. Clobbers $t0-$t9 and $a2.
+# background included so it covers old text. Leaf; clobbers $t0-$t9 and $a2.
 st_text:
 	la	$t9, imageBuffer
 	sll	$t0, $a1, 11		# y * 2048 bytes per pixel row
 	addu	$t9, $t9, $t0
-	sll	$t0, $a0, 2		# x * 4
-	addu	$t9, $t9, $t0		# t9 = top-left pixel of the next character
+	sll	$t0, $a0, 2
+	addu	$t9, $t9, $t0		# t9 = next character's top-left pixel
 	li	$t8, COL_PANEL
 st_t_char:
 	lbu	$t0, 0($a2)
 	beqz	$t0, st_t_done
-	ST_GLYPH			# t2 = this character's 7 rows
+	ST_GLYPH
 	move	$t3, $t9
-	li	$t4, 7			# 7 pixel rows
+	li	$t4, 7
 st_t_row:
-	lbu	$t5, 0($t2)		# this row's bits, bit 4 = leftmost
+	lbu	$t5, 0($t2)
 	li	$t6, 16
 	move	$t7, $t3
 st_t_col:
@@ -388,20 +358,19 @@ st_t_next:
 	addiu	$t7, $t7, 4
 	srl	$t6, $t6, 1
 	bnez	$t6, st_t_col
-	sw	$t8, 0($t7)		# 6th column: gap between characters
+	sw	$t8, 0($t7)		# 6th column: the gap
 	addiu	$t3, $t3, 2048
 	addiu	$t2, $t2, 1
 	addiu	$t4, $t4, -1
 	bnez	$t4, st_t_row
-	addiu	$t9, $t9, 24		# next character, 6 pixels right
+	addiu	$t9, $t9, 24		# next character
 	addiu	$a2, $a2, 1
 	j	st_t_char
 st_t_done:
 	jr	$ra
 
-# st_text2(a0 = x, a1 = y, a2 = string, a3 = color): the same at double size:
-# every font pixel is a 2x2 block, 12 pixels per character, 14 rows.
-# Leaf. Clobbers $t0-$t9 and $a2.
+# st_text2(a0 = x, a1 = y, a2 = string, a3 = color): st_text at double size.
+# Leaf; clobbers $t0-$t9 and $a2.
 st_text2:
 	la	$t9, imageBuffer
 	sll	$t0, $a1, 11
@@ -417,11 +386,11 @@ st_t2_char:
 	li	$t4, 7
 st_t2_row:
 	lbu	$t5, 0($t2)
-	li	$t6, 32			# 6 columns: bits 4..0, then the gap (bit -1)
+	li	$t6, 32			# 6 columns: bits 4..0, then 0 for the gap
 	move	$t7, $t3
 st_t2_col:
 	srl	$t6, $t6, 1
-	move	$t0, $t8		# background, unless this font bit is set
+	move	$t0, $t8
 	and	$t1, $t5, $t6
 	beqz	$t1, st_t2_put
 	move	$t0, $a3
@@ -431,19 +400,19 @@ st_t2_put:
 	sw	$t0, 2048($t7)
 	sw	$t0, 2052($t7)
 	addiu	$t7, $t7, 8
-	bnez	$t6, st_t2_col		# the gap column has t6 = 0: last one
+	bnez	$t6, st_t2_col
 	addiu	$t3, $t3, 4096		# two pixel rows down
 	addiu	$t2, $t2, 1
 	addiu	$t4, $t4, -1
 	bnez	$t4, st_t2_row
-	addiu	$t9, $t9, 48		# next character, 12 pixels right
+	addiu	$t9, $t9, 48		# next character
 	addiu	$a2, $a2, 1
 	j	st_t2_char
 st_t2_done:
 	jr	$ra
 
-
-# st_itoa6(a0 = value >= 0) -> v0 = 6-char right-aligned string in st_num. Leaf.
+# st_itoa6(a0 = value >= 0): v0 = st_num, the value as 6 right-aligned
+# characters. Leaf; clobbers $t0-$t4 and $a0.
 st_itoa6:
 	la	$t0, st_num
 	li	$t1, 32
@@ -485,8 +454,7 @@ st_num6:
 	addiu	$sp, $sp, 12
 	jr	$ra
 
-# st_num4(a0 = x, a1 = y, a2 = value 0..9999, a3 = color): 4 characters,
-# right-aligned.
+# st_num4(a0 = x, a1 = y, a2 = value 0..9999, a3 = color): 4 characters.
 st_num4:
 	addiu	$sp, $sp, -12
 	sw	$ra, 8($sp)
@@ -502,9 +470,8 @@ st_num4:
 	addiu	$sp, $sp, 12
 	jr	$ra
 
-# st_swatch(a0 = x, a1 = y, a2 = color): a 7x7 key square: a 1-pixel
-# outline in COL_DIM (so dark colors like walls still show on the panel) with
-# the color inside. Leaf.
+# st_swatch(a0 = x, a1 = y, a2 = color): a 7x7 key square with a COL_DIM
+# outline so dark colors still show on the panel. Leaf; clobbers $t0-$t4.
 st_swatch:
 	la	$t0, imageBuffer
 	sll	$t1, $a1, 11
@@ -534,8 +501,8 @@ st_sw_draw:
 	bnez	$t2, st_sw_row
 	jr	$ra
 
-# st_value(a1 = y, a2 = string of up to 16 characters, a3 = color): a text
-# value in the right column (x 412): blank the old one, then draw this one.
+# st_value(a1 = y, a2 = string of up to 16 characters, a3 = color): blank the
+# old text value at (412, y), then draw this one.
 st_value:
 	addiu	$sp, $sp, -12
 	sw	$ra, 8($sp)
@@ -552,8 +519,8 @@ st_value:
 	addiu	$sp, $sp, 12
 	jr	$ra
 
-# st_full(): draw all static text, rules and swatches, then every field.
-# Called once at startup (render.asm has already filled the panel background).
+# st_full(): draw the static text, rules and swatches, then every field. Call
+# once at startup, after render.asm fills the panel background.
 st_full:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -591,7 +558,7 @@ st_f_swl:
 	addiu	$s0, $s0, 12
 	j	st_f_swl
 st_f_title:
-	li	$a0, ST_CX		# the game's name, 2x, over the controls
+	li	$a0, ST_CX
 	li	$a1, 357
 	la	$a2, st_c_title
 	li	$a3, COL_ACCENT
@@ -610,20 +577,14 @@ st_f_forget:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# The game and the pin call these when their numbers change; st_draw finds
-# whatever changed.
+# Aliases for st_draw, called when the game's or the pin's numbers change.
 st_draw_game:
 st_draw_pin:
 	j	st_draw
 
-# st_draw(): redraw the fields whose value changed since they were last drawn.
-# s0 = st_last (field n's last value is at 4n), s1 = the field's current
-# value, s2 = this algorithm's st_algo_tab row.
-#   0 algorithm (name, complexity text)   1 maze   2 V   3 E   4 H or R
-#   5 bound   6 ops used   7 percent   8 status   9 expanded   10 frontier
-#   11 peak   12 steps   13 cost   14 time   15 speed   16 score
-#   17 base work   18 walls left   19 high score   20 round   21 game lines
-#   22 baseline run caption   23 your work
+# st_draw(): redraw only the fields whose value changed since the last draw
+# (every pixel store makes the display repaint). s0 = st_last (field n at byte
+# 4n), s1 = the field's current value, s2 = the algorithm's st_algo_tab row.
 st_draw:
 	addiu	$sp, $sp, -20
 	sw	$ra, 16($sp)
@@ -637,7 +598,7 @@ st_draw:
 	la	$t1, st_algo_tab
 	addu	$s2, $s2, $t1
 
-	lw	$s1, srch_algo		# 0: everything that depends on the algorithm
+	lw	$s1, srch_algo		# 0: algorithm
 	lw	$t0, 0($s0)
 	beq	$s1, $t0, st_d1
 	sw	$s1, 0($s0)
@@ -653,7 +614,7 @@ st_d1:
 	li	$a3, COL_ACCENT
 	jal	st_value
 st_d2:
-	li	$a0, 370		# 2-4: V, E, and H (or R for the DP sweep)
+	li	$a0, 370		# 2-4: V, E, and H or R
 	li	$a1, 104
 	lw	$a2, graph_v
 	li	$t2, 8
@@ -674,7 +635,7 @@ st_d4:
 	li	$t2, 16
 	jal	st_small
 
-	jal	st_bound		# 5: the bound for this maze
+	jal	st_bound		# 5: bound
 	move	$s3, $v0
 	li	$a1, 126
 	move	$a2, $s3
@@ -753,7 +714,7 @@ st_d9:
 	li	$t2, 60
 	jal	st_field
 
-	li	$s1, GM_NONE		# 16: score, 2x (signed; GM_NONE, GM_BLOCKED)
+	li	$s1, GM_NONE		# 16: score, 2x
 	lw	$t0, gm_on
 	beqz	$t0, st_d16v
 	lw	$s1, gm_last
@@ -762,13 +723,13 @@ st_d16v:
 	beq	$s1, $t0, st_d17
 	sw	$s1, 64($s0)
 	move	$a0, $s1
-	jal	st_score_text		# v0 = 7 characters, a3 = its color
+	jal	st_score_text
 	move	$a2, $v0
 	li	$a0, 424
 	li	$a1, 270
 	jal	st_text2
 st_d17:
-	li	$a2, -1			# 23: your last run's work
+	li	$a2, -1			# 23: your work
 	lw	$t0, gm_on
 	beqz	$t0, st_d23v
 	lw	$a2, gm_wlast
@@ -777,7 +738,7 @@ st_d23v:
 	li	$a3, COL_TEXT
 	li	$t2, 92
 	jal	st_field
-	li	$a2, -1			# 17: the baseline's work, once the round is on
+	li	$a2, -1			# 17: base work, once the round is on
 	lw	$t0, gm_on
 	beqz	$t0, st_d17v
 	lw	$a2, gm_base
@@ -786,7 +747,7 @@ st_d17v:
 	li	$a3, COL_TEXT
 	li	$t2, 68
 	jal	st_field
-	lw	$a2, gm_left		# 18-19
+	lw	$a2, gm_left		# 18-19: walls left, high score
 	li	$a1, 310
 	li	$a3, COL_TEXT
 	li	$t2, 72
@@ -807,7 +768,7 @@ st_d17v:
 	li	$a1, 332
 	jal	st_value
 st_d21:
-	lw	$s1, gm_nopath		# 21: the two lines under the title
+	lw	$s1, gm_nopath		# 21: lines under the title
 	lw	$t0, 84($s0)
 	beq	$s1, $t0, st_d22
 	sw	$s1, 84($s0)
@@ -830,7 +791,7 @@ st_d21b:
 	li	$a1, 386
 	jal	st_text
 st_d22:
-	jal	st_pin_caption		# 22: the baseline run's numbers
+	jal	st_pin_caption		# 22: baseline caption
 	lw	$s3, 0($sp)
 	lw	$s2, 4($sp)
 	lw	$s1, 8($sp)
@@ -839,8 +800,7 @@ st_d22:
 	addiu	$sp, $sp, 20
 	jr	$ra
 
-# st_algo_block(): the name rows and the complexity text for the selected
-# algorithm (s2 = its st_algo_tab row). Called from st_draw.
+# st_algo_block(): the algorithm's name and complexity text, from st_draw's s2.
 st_algo_block:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
@@ -899,12 +859,9 @@ st_ab_h:
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-# st_bound() -> v0 = the most work (pops + scans + sifts) the selected
-# algorithm can do on this maze. Uses st_draw's s2 (its st_algo_tab row). Leaf.
-#   kind 0 (BFS)               V + E
-#   kind 1 (DFS, 0-1 BFS)      2E + 1
-#   kind 2 (heap searches)     2E + 1 + 2(E + 1)H
-#   kind 3 (DP sweep)          R
+# st_bound(): v0 = the most work (srch_pops + srch_scans + srch_sifts) the
+# selected algorithm can do on this maze. harness/compare.py checks that the
+# search never exceeds it. Uses st_draw's s2. Leaf; clobbers $t0-$t5.
 st_bound:
 	lw	$t0, 28($s2)
 	lw	$t1, graph_e
@@ -930,9 +887,8 @@ st_b_r:
 	lw	$v0, graph_r
 	jr	$ra
 
-# st_field(a1 = y, a2 = value, a3 = color, t2 = byte offset of its st_last
-# slot): a right-column number (6 characters at x 472), redrawn only if it
-# changed. -1 draws "-". Uses st_draw's s0 = st_last.
+# st_field(a1 = y, a2 = value, a3 = color, t2 = st_last offset): a 6-character
+# number at x 472, redrawn only if it changed; -1 draws "-". Uses st_draw's s0.
 st_field:
 	li	$a0, ST_NX
 # st_fieldx(a0 = x, ...): the same at another x.
@@ -971,10 +927,8 @@ st_small:
 st_sm_same:
 	jr	$ra
 
-# st_score_text(a0 = score, or GM_NONE / GM_BLOCKED) -> v0 = 7 characters for
-# the 2x score (right-aligned, with a sign), a3 = its color. Leaf.
-#   GM_NONE "-" (dim)   GM_BLOCKED "BLOCKED" (red)   > 0 "+123" (gold)
-#   0 "0" (text)   < 0 "-45" (red: the walls made the search's job easier)
+# st_score_text(a0 = score, GM_NONE or GM_BLOCKED): v0 = st_big (7 characters,
+# right-aligned, signed), a3 = its color. Leaf; clobbers $t0-$t5 and $a0.
 st_score_text:
 	la	$v0, st_big
 	li	$t1, 32
@@ -1033,13 +987,12 @@ st_sc_dig:
 	addiu	$t2, $t2, -1
 	bnez	$a0, st_sc_dig
 	beqz	$t5, st_sc_done
-	sb	$t5, 0($t2)		# the sign, just left of the digits
+	sb	$t5, 0($t2)		# sign, left of the digits
 st_sc_done:
 	jr	$ra
 
-# st_pin_caption(): beside the mini map: the baseline run's algorithm,
-# cells expanded, steps and score, so its score can be checked. Redrawn only
-# when it changes. Uses st_draw's s0 = st_last (slot 22).
+# st_pin_caption(): the baseline run's numbers beside the mini map, redrawn only
+# when they change. Uses st_draw's s0 (slot 22).
 st_pin_caption:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -1059,7 +1012,7 @@ st_pc_key:
 	lw	$t0, 88($s0)
 	beq	$s1, $t0, st_pc_done
 	sw	$s1, 88($s0)
-	li	$a0, ST_PX		# blank the caption area (x 458..507, y 421..503)
+	li	$a0, ST_PX		# blank the caption area
 	li	$a1, 421
 	li	$a2, 50
 	li	$a3, 83
@@ -1100,7 +1053,7 @@ st_pc_key:
 	la	$a2, st_l_pscore
 	li	$a3, COL_DIM
 	jal	st_text
-	lw	$a2, demo_pin_steps	# scored like every run: expanded + 2 per step
+	lw	$a2, demo_pin_steps	# work: expanded + 2 per step
 	li	$t0, GAME_STEP_PTS
 	mul	$a2, $a2, $t0
 	lw	$t0, demo_pin_exp
@@ -1115,8 +1068,8 @@ st_pc_done:
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# st_round_code() -> v0: 0 playing, 1 baseline run, 2 no path to play, 3 none.
-# Leaf.
+# st_round_code(): v0 = 0 playing, 1 baseline run, 2 no path, 3 none.
+# Leaf; clobbers $t0.
 st_round_code:
 	li	$v0, 0
 	lw	$t0, gm_on
@@ -1131,7 +1084,8 @@ st_round_code:
 st_rc_done:
 	jr	$ra
 
-# st_status_code() -> v0: 0 ready, 1 running, 2 paused, 3 found, 4 no path. Leaf.
+# st_status_code(): v0 = 0 ready, 1 running, 2 paused, 3 found, 4 no path.
+# Leaf; clobbers $t0 and $t1.
 st_status_code:
 	lw	$t0, srch_status
 	li	$v0, 3

@@ -3,10 +3,9 @@
   python3 harness/plots.py      (needs matplotlib; run compare.py --measure --cache and --sweep first)
 
 Writes:
-  results/instructions_vs_expanded.png  one point per maze (4-way runs that found a path); the
-                                        line through each algorithm's points has slope = its
-                                        instructions per expanded cell (the frontier's constant)
-  results/cache_sweep.png               hit rate vs cache size, direct mapped and 4-way, averaged
+  results/instructions_vs_expanded.png  one point per maze (4-way runs that found a path); each
+                                        line's slope is that algorithm's instructions per expanded cell
+  results/cache_sweep.png               hit rate vs cache size, direct mapped and 4-way, pooled
                                         over the mazes each algorithm solves
 """
 import csv
@@ -21,7 +20,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 RES = os.path.join(ROOT, "results")
 
-# fixed categorical order (one hue per algorithm, never reassigned)
+# one color and marker per algorithm, the same in every chart
 ALGOS = [("bfs", "BFS"), ("dfs", "DFS"), ("dijkstra", "Dijkstra"), ("astar", "A*"),
          ("greedy", "Greedy"), ("01bfs", "0-1 BFS"), ("dp", "DP sweep")]
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
@@ -68,7 +67,7 @@ def instructions_vs_expanded():
 
 def cache_sweep():
     rows = list(csv.DictReader(open(os.path.join(RES, "cache_sweep.csv"))))
-    acc = defaultdict(lambda: [0, 0])          # (algo, ways, bytes) -> [accesses, misses]
+    acc = defaultdict(lambda: [0, 0])          # [accesses, misses] for each (algo, ways, bytes)
     for r in rows:
         k = (r["algorithm"], int(r["ways"]), int(r["cache_bytes"]))
         acc[k][0] += int(r["accesses"])

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# pre-push: optional git hook that runs the quick test suite before every push.
+# Turn it on once per clone:  git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/scripts/test_all.sh"

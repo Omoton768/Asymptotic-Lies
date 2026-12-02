@@ -1,25 +1,20 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
-# measure_main.asm: body shared by measure.asm and trace.asm. Never open this
-# file on its own: the entry file includes consts.asm and a build_*.asm first.
+# measure_main.asm: data and main shared by measure.asm, trace.asm and their
+# variants, which include consts.asm and the build macros before it.
 #
-# Program arguments (MARS: "pa" on the command line, or Settings ->
-# "Program arguments provided to MIPS program" in the GUI):
-#     <algorithm> [maze.bin] [rd] [base]
-#   algorithm  bfs dfs dijkstra astar greedy 01bfs dp      (default bfs)
-#   maze.bin   load this maze instead of the one included below
-#   rd         right/down moves only (for the DP head-to-head)
-#   base       set up, then stop before the first step. Subtract a base run's
-#              instruction count from a normal run's to get the search alone.
+# Arguments: <algorithm> [maze.bin] [rd] [base], after "pa" on the MARS command
+# line (GUI: Settings, "Program arguments provided to MIPS program").
+#   algorithm  bfs dfs dijkstra astar greedy 01bfs dp (bfs with no arguments)
+#   maze.bin   load this maze instead of mazes/loops.asm
+#   rd         right/down moves only
+#   base       setup only; subtract its instruction count from a normal run's
 #
-# Output, one line:
-#   algo=<arg> moves=<4way|rightdown> status=<found|nopath> expanded=N peak=N steps=N cost=N
-#
-# Same data order as demo.asm, so every array sits at the same address.
+# Output, one line (v through sifts stay 0 except in the trace builds):
+#   algo= moves= status= expanded= peak= steps= cost= v= e= pops= scans= sifts=
 
 	.data
-imageBuffer:	.space DISP_BYTES		# keep first even though nothing is drawn
+imageBuffer:	.space DISP_BYTES		# same order as demo.asm, so addresses match
 	.include "mazes/loops.asm"	# default maze; a maze.bin argument replaces it
 	.include "data.asm"
 m_s_algo:	.asciiz "algo="
@@ -135,8 +130,8 @@ m_rep_moves:
 	la	$a0, m_s_cost
 	lw	$a1, path_cost
 	jal	m_put_kv
-	la	$a0, m_s_v		# operation counts: 0 in the measurement build,
-	lw	$a1, graph_v		# whose COUNT and TRACE_GRAPH are empty
+	la	$a0, m_s_v
+	lw	$a1, graph_v
 	jal	m_put_kv
 	la	$a0, m_s_e
 	lw	$a1, graph_e
@@ -172,13 +167,13 @@ m_die:
 	li	$a0, 1
 	syscall
 
-# m_puts(a0 = string). Leaf.
+# m_puts(a0 = string): print the string (leaf, clobbers $v0).
 m_puts:
 	li	$v0, 4
 	syscall
 	jr	$ra
 
-# m_put_kv(a0 = label string, a1 = number). Leaf.
+# m_put_kv(a0 = label, a1 = number): print the label and number (leaf, clobbers $v0, $a0).
 m_put_kv:
 	li	$v0, 4
 	syscall
@@ -187,7 +182,7 @@ m_put_kv:
 	syscall
 	jr	$ra
 
-# m_streq(a0, a1) -> v0 = 1 if the strings are equal. Leaf.
+# m_streq(a0, a1): v0 = 1 if the strings match, else 0 (leaf, clobbers $t0, $t1, $a0, $a1).
 m_streq:
 	lbu	$t0, 0($a0)
 	lbu	$t1, 0($a1)
@@ -203,7 +198,8 @@ m_streq_no:
 	li	$v0, 0
 	jr	$ra
 
-# m_find_algo(a0 = name) -> v0 = algorithm id, or -1.
+# m_find_algo(a0 = name): v0 = id of the algorithm with that command-line
+# name, or -1 (clobbers $t0, $t1, $a0, $a1).
 m_find_algo:
 	addiu	$sp, $sp, -16
 	sw	$ra, 12($sp)
@@ -234,10 +230,5 @@ m_fa_done:
 	addiu	$sp, $sp, 16
 	jr	$ra
 
-	.include "search.asm"
-	.include "queue.asm"
-	.include "stack.asm"
-	.include "heap.asm"
-	.include "deque.asm"
-	.include "dp.asm"
-	.include "fileio.asm"
+# The entry file includes the code modules next (modules_soa.asm or
+# modules_packed.asm).

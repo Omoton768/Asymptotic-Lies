@@ -1,10 +1,9 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
-# build_trace.asm: same macro names as build_measure.asm, but the trace hooks
-# print. Used by trace.asm, which the harness runs to check correctness:
-#   e <cell>   one line per expanded cell, in expansion order
-#   p <cell>   one line per path cell, start to goal
+# build_trace.asm: the correctness build's macros (trace.asm and the
+# trace_*.asm variants). Before the summary line, the hooks print
+#   e <cell>   each expanded cell, in expansion order
+#   p <cell>   each path cell, start to goal
 # Printing costs instructions, so never measure with this build.
 
 .macro DRAW_STATE (%cell)
@@ -25,8 +24,7 @@
 	syscall
 .end_macro
 
-# COUNT(label): add 1 to an operation counter (srch_pops, srch_scans,
-# srch_sifts). The harness checks pops + scans + sifts against the bound.
+# COUNT(label): add 1 to an operation counter (uses $k0).
 .macro COUNT (%lab)
 	lw	$k0, %lab
 	addiu	$k0, $k0, 1
@@ -46,7 +44,35 @@
 .macro SLEEP (%ms)
 .end_macro
 
-# STEP_LOOP(label): only the batched measurement build (build_batch.asm) has a
-# body. Everywhere else a step returns after one expansion.
 .macro STEP_LOOP (%lab)
+.end_macro
+
+# TRACE_UNMAP(dst, src): dst = the row-major cell number of layout index src
+# (packed builds). UNMAP_CELL comes from layout_rowmajor.asm or layout_morton.asm.
+.macro TRACE_UNMAP (%dst, %src)
+	UNMAP_CELL (%dst, %src)
+.end_macro
+
+# GUARD_LT(reg, limit, code): check a packing or capacity limit on every traced
+# run. If reg >= limit (unsigned), print "G<code>" on its own line and exit with
+# code 3. limit must be an immediate of at most 0x7FFF (MARS rejects larger
+# sltiu immediates). It uses $k1 and writes $v0 and $a0 only on failure.
+.macro GUARD_LT (%reg, %limit, %code)
+	sltiu	$k1, %reg, %limit
+	bnez	$k1, guard_ok
+	li	$v0, 11
+	li	$a0, 10
+	syscall
+	li	$a0, 71			# 'G'
+	syscall
+	li	$v0, 1
+	li	$a0, %code
+	syscall
+	li	$v0, 11
+	li	$a0, 10
+	syscall
+	li	$v0, 17			# exit with code 3
+	li	$a0, 3
+	syscall
+guard_ok:
 .end_macro

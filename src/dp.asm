@@ -1,24 +1,17 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
-# dp.asm: right/down DP sweep. Outside the search core; shares only the arrays and drawing.
-# Module rules: prefix every label with dp_ (all included files share one
-# label namespace). Private data only; anything the search touches goes in
-# data.asm. If this file has a .data section, it must END in .text, or the code
-# after its .include lands in the data segment with no error.
+# dp.asm
 #
-# When you may only move right or down, every path into cell (r, c) comes from
-# (r-1, c) or (r, c-1). So in row-major order both are finished before we
-# reach (r, c), and
+# Right/down DP sweep, no frontier needed. Its cost must match Dijkstra's with
+# right/down moves (srch_moves = 1).
+# Labels start with dp_ (all files share one namespace). A .data section here
+# must end in .text, or code after the .include silently goes into .data.
+#
+# A right/down path into (r, c) comes from (r-1, c) or (r, c-1), and row-major
+# order finishes both first, so one pass over the start-goal rectangle computes
 #     g(r, c) = weight(r, c) + min(g(r-1, c), g(r, c-1))
-# One pass over the start->goal rectangle, no frontier, no priority queue, and
-# memory is read in order. Right/down Dijkstra (srch_moves = 1) must get the
-# same cost; that is the head-to-head.
-# Ties: left is used only if strictly cheaper than up (Python does the same).
-#
-# dp_step does one cell per call, like search_step does one expansion, so the
-# demo can animate it and the measure loop pays the same per-step overhead.
-# State lives in data.asm: dp_cur, dp_c0, dp_c1.
+# On a tie the cell above is the parent, as in the Python reference. Cells
+# outside the rectangle stay INF, so its edges need no special case.
 
 	.text
 
@@ -31,10 +24,10 @@ dp_init:
 	lw	$t1, maze_goal
 	sra	$t2, $t0, 5		# start row
 	sra	$t3, $t1, 5		# goal row
-	bgt	$t2, $t3, dp_blocked	# goal above start: unreachable moving down
+	bgt	$t2, $t3, dp_blocked	# goal above start: unreachable
 	andi	$t2, $t0, 31		# start col
 	andi	$t3, $t1, 31		# goal col
-	bgt	$t2, $t3, dp_blocked	# goal left of start: unreachable moving right
+	bgt	$t2, $t3, dp_blocked	# goal left of start: unreachable
 	sw	$t2, dp_c0
 	sw	$t3, dp_c1
 	sll	$t4, $t0, 2
@@ -54,7 +47,9 @@ dp_init_done:
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-# dp_step(): compute one cell. -> v0 = ST_RUNNING / ST_FOUND / ST_NOPATH.
+# dp_step(): compute one cell. Returns v0 = ST_RUNNING, ST_FOUND or ST_NOPATH.
+# One cell per call matches search_step's one expansion, so the demo can
+# animate it and the measure loop pays the same per-step overhead.
 dp_step:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
@@ -63,7 +58,7 @@ dp_step:
 	bnez	$v0, dp_return
 dp_cell:
 	lw	$s0, dp_cur
-	COUNT	(srch_pops)		# one cell of the rectangle swept
+	COUNT	(srch_pops)		# one cell swept
 	sll	$t0, $s0, 2
 	lw	$t1, terrain($t0)
 	bltz	$t1, dp_advance		# wall: stays INF
@@ -94,11 +89,11 @@ dp_done_cell:
 	DRAW_STATE ($s0)
 dp_advance:
 	lw	$t0, maze_goal
-	beq	$s0, $t0, dp_finish	# the goal is the last cell of the rectangle
+	beq	$s0, $t0, dp_finish	# the goal is the rectangle's last cell
 	andi	$t1, $s0, 31
 	lw	$t2, dp_c1
 	bne	$t1, $t2, dp_right
-	lw	$t3, dp_c0		# end of a row: wrap to the next row's first column
+	lw	$t3, dp_c0		# end of row: next row, column c0
 	subu	$t2, $t2, $t3
 	addiu	$s0, $s0, 32
 	subu	$s0, $s0, $t2
@@ -107,7 +102,7 @@ dp_right:
 	addiu	$s0, $s0, 1
 dp_store:
 	sw	$s0, dp_cur
-	STEP_LOOP (dp_cell)		# batched build only: next cell, no return
+	STEP_LOOP (dp_cell)		# batched build: next cell, no return
 	li	$v0, ST_RUNNING
 	j	dp_return
 dp_finish:

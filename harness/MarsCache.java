@@ -1,35 +1,45 @@
 // Headless Data Cache Simulator for MARS 4.5.
 //
-// MARS's own Data Cache Simulator (Tools menu) only runs in the GUI. This runs a
-// program the way "java -jar Mars4_5.jar nc ..." does and attaches the same
-// kind of memory observer the GUI tool attaches, with the same cache model:
-//   - counts every load/store the MIPS program makes from 0x10000000 up to the
-//     stack base (AbstractMarsToolAndApplication's default range)
-//   - set = address / 4 / blockWords % sets, tag = address / 4 / blockWords / sets
-//   - search the set in order: valid + same tag = hit; first empty block = miss
-//     and fill; set full = miss and replace the least recently used block
-// That is mars/tools/CacheSimulator.java's AnyCache with the LRU policy, so the
-// numbers match the GUI tool's for the same configuration.
+// MarsCache.java runs a program like "java -jar Mars4_5.jar nc" does and counts
+// data cache hits and misses, since MARS's own Data Cache Simulator only runs in
+// the GUI. It sees the same accesses as the GUI tool (every data access the MIPS
+// program makes from 0x10000000 up to the stack base) and uses the same model
+// (CacheSimulator's AnyCache with LRU), so the numbers match the GUI's.
 //
-// Build (from the repo root):
+// Build and run (from the repo root):
 //   javac -cp Mars4_5.jar -d harness/build harness/MarsCache.java
-// Run:
 //   java -Djava.awt.headless=true -cp Mars4_5.jar:harness/build MarsCache \
-//        [-c blocks,blockWords,setSize]... file.asm [pa arg...]
-// Several -c options simulate several caches in one run. Default: 8,4,1
-// (the GUI default: direct mapped, 8 blocks of 4 words).
+//        [-c blocks,blockWords,setSize]... [-r] file.asm [pa arg...]
+// Each -c adds a cache to the same run. With no -c you get 8,4,1, the GUI default
+// (direct mapped, 8 blocks of 4 words).
 //
-// Output: the program's own output, then one line per cache:
+// Output is the program's own output, then a line per cache and the instruction count:
 //   cache=8x4w/1way accesses=N hits=N misses=N
-// and a final line:  instructions=N
-// With -r, also one line per data label for the FIRST cache, saying where its
-// accesses and misses went (an address belongs to the nearest label at or
-// below it; everything from 0x7F000000 up is the stack):
+//   instructions=N
+// -r adds a line per data label for the first cache. An address counts toward the
+// nearest label at or below it, and anything from 0x7F000000 up is the stack:
 //   region=gscore accesses=N misses=N
+//
+// The flags below turn on the profiler in harness/ArchProfiler.java. It adds one
+// last line, profile={...JSON...}, and leaves the lines above as they were.
+//   --profile SETS,BLOCKWORDS,WAYS  the L1, given in sets, not blocks (default 8,4,1)
+//   --l2 SETS,WAYS                  an L2, looked up only on an L1 demand miss
+//   --prefetch                      next-line prefetch on each L1 demand miss
+//   --window BEGIN,END | all        count from label BEGIN to END (default m_loop,m_report)
+//   --flush                         empty the caches and predictor when the window opens
+//   --step LABEL | none             each fetch of LABEL ends a step (default srch_s_pop)
+//   --pen L1,DRAM,BRANCH            cycle penalties (default 12,100,15)
+// ArchProfiler.java's header defines each flag and JSON field exactly. It's loaded by
+// name, so this file still compiles alone, which compare.py relies on. To use the
+// flags, build both:
+//   javac -nowarn -cp Mars4_5.jar -d harness/build harness/ArchProfiler.java harness/MarsCache.java
 
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.TreeMap;
 import java.util.Observable;
 import java.util.Observer;
@@ -46,6 +56,18 @@ import mars.util.FilenameFinder;
 
 public class MarsCache {
 
+    /** What MarsCache calls on harness/ArchProfiler.java. */
+    interface Profiler {
+        /** After assembly, before the run: look up the labels, add the memory observers. */
+        void attach(MIPSprogram code) throws Exception;
+
+        /** After the run: the JSON object printed after "profile=". */
+        String report();
+    }
+
+    /** Profiler flags that take a value; --prefetch and --flush take none. */
+    static final List<String> PROFILE_VALUE_FLAGS = Arrays.asList("--profile", "--l2", "--window", "--step", "--pen");
+
     /** One cache, same placement and LRU replacement as MARS's AnyCache. */
     static final class Cache implements Observer {
         final int blocks, blockWords, setSize, sets;
@@ -53,7 +75,7 @@ public class MarsCache {
         final int[] tag;
         final long[] lastUse;
         long accesses, hits;
-        HashMap<Integer, long[]> byWord;   // -r: word address -> {accesses, misses}
+        HashMap<Integer, long[]> byWord;   // -r only: {accesses, misses} per word address
 
         Cache(int blocks, int blockWords, int setSize) {
             if (blocks % setSize != 0) throw new IllegalArgumentException("blocks must be a multiple of setSize");
@@ -80,8 +102,7 @@ public class MarsCache {
                 w[0]++;
                 w[1]++;                              // a miss unless the loop below finds a hit
             }
-            // MARS uses Java int division on the (signed) address; data addresses
-            // are all below 0x80000000, so this is the same as unsigned.
+            // Signed division like MARS; fine because every address here is below 0x80000000.
             int set = address / 4 / blockWords % sets;
             int t = address / 4 / blockWords / sets;
             int first = set * setSize, last = first + setSize - 1;
@@ -116,6 +137,7 @@ public class MarsCache {
         }
     }
 
+    /** For -r: prints cache c's accesses and misses per data label. */
     static void printRegions(MIPSprogram code, Cache c) {
         TreeMap<Integer, String> labels = new TreeMap<>();
         for (Object o : code.getLocalSymbolTable().getDataSymbols()) {
@@ -143,12 +165,29 @@ public class MarsCache {
             System.out.println("region=" + e.getKey() + " accesses=" + e.getValue()[0] + " misses=" + e.getValue()[1]);
     }
 
+    /** Builds the profiler from its flags; exits 2 if it isn't compiled or a flag is bad. */
+    static Profiler loadProfiler(List<String> opts) {
+        try {
+            return (Profiler) Class.forName("ArchProfiler").getConstructor(List.class).newInstance(opts);
+        } catch (ClassNotFoundException e) {
+            System.err.println("error: the profiler flags need ArchProfiler.class on the classpath. Build it with\n"
+                    + "  javac -nowarn -cp Mars4_5.jar -d harness/build harness/ArchProfiler.java harness/MarsCache.java");
+        } catch (InvocationTargetException e) {
+            System.err.println("error: " + e.getCause().getMessage());   // a bad flag value
+        } catch (ReflectiveOperationException e) {
+            System.err.println("error: can't construct ArchProfiler: " + e);
+        }
+        System.exit(2);
+        return null;
+    }
+
     public static void main(String[] args) throws Exception {
         System.setProperty("java.awt.headless", "true");
         ArrayList<Cache> caches = new ArrayList<>();
         String asm = null;
         boolean regions = false;
         ArrayList<String> progArgs = new ArrayList<>();
+        ArrayList<String> profOpts = new ArrayList<>();    // profiler flags and their values, in order
         int i = 0;
         while (i < args.length) {
             if (args[i].equals("-c")) {
@@ -158,6 +197,16 @@ public class MarsCache {
             } else if (args[i].equals("-r")) {
                 regions = true;
                 i++;
+            } else if (PROFILE_VALUE_FLAGS.contains(args[i])) {
+                if (i + 1 >= args.length) {
+                    System.err.println("error: " + args[i] + " needs a value");
+                    System.exit(2);
+                }
+                profOpts.add(args[i]);
+                profOpts.add(args[i + 1]);
+                i += 2;
+            } else if (args[i].equals("--prefetch") || args[i].equals("--flush")) {
+                profOpts.add(args[i++]);
             } else if (args[i].equals("pa")) {
                 for (i++; i < args.length; i++) progArgs.add(args[i]);
             } else {
@@ -170,6 +219,7 @@ public class MarsCache {
         }
         if (caches.isEmpty()) caches.add(new Cache(8, 4, 1));
         if (regions) caches.get(0).byWord = new HashMap<>();
+        Profiler prof = profOpts.isEmpty() ? null : loadProfiler(profOpts);
 
         Globals.initialize(false);
         MIPSprogram code = new MIPSprogram();
@@ -186,6 +236,14 @@ public class MarsCache {
             Globals.memory.addObserver(ic, Memory.textBaseAddress, Memory.textLimitAddress);
             for (Cache c : caches)
                 Globals.memory.addObserver(c, Memory.dataSegmentBaseAddress, Memory.stackBaseAddress);
+            if (prof != null) {
+                try {
+                    prof.attach(code);
+                } catch (IllegalArgumentException | IllegalStateException e) {
+                    System.err.println("error: " + e.getMessage());
+                    System.exit(2);
+                }
+            }
             code.simulate(-1);
             System.out.flush();
             System.out.println();
@@ -194,6 +252,7 @@ public class MarsCache {
                         + " misses=" + (c.accesses - c.hits));
             System.out.println("instructions=" + ic.count);
             if (regions) printRegions(code, caches.get(0));
+            if (prof != null) System.out.println("profile=" + prof.report());
         } catch (ProcessingException e) {
             System.out.println(e.errors().generateErrorAndWarningReport());
             System.exit(1);

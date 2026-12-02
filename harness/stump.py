@@ -1,19 +1,15 @@
 """Stump the search, played by a greedy adversary: how much worse can 30 walls make each algorithm?
 
-  python3 harness/stump.py              all of ALGOS on every maze -> results/stump.csv
-  python3 harness/stump.py --verify     also re-run each final maze in MARS (src/trace.asm)
+  python3 harness/stump.py                     all of ALGOS on every maze, writes results/stump.csv
+  python3 harness/stump.py --save-mazes [DIR]  also save each final maze as DIR/<maze>_<algo>.bin
+                                               (default src/mazes/stumped, for compare.py --mazedir)
+  python3 harness/stump.py --verify            also re-run each final maze in MARS (src/trace.asm)
 
-Big-O is a worst-case bound; the game asks players to build worst cases. This plays the
-game the greedy way: add one wall at a time, each time the wall that raises the game's
-score the most (the run's work, expanded + 2 x path steps, minus the baseline's work),
-keeping the goal reachable, using the same rules as game.asm (only cells that were open, never the start or goal, at most 30).
-Greedy isn't optimal, so these are lower bounds on how stumpable each algorithm is.
-Candidates each round are the cells the current search expanded (a wall anywhere else
-can't change what it does until it reaches that cell... except by blocking it, which
-only shrinks the search).
-
-The search is harness/ref_search.py, which matches the MIPS cell for cell
-(compare.py), and --verify checks the final mazes in MARS anyway.
+Adds one wall at a time, always the one that raises the game score the most, under game.asm's
+rules (open cells only, never the start or goal, at most 30, goal still reachable). Greedy
+isn't optimal, so these are lower bounds. Only cells the current search expanded are tried,
+since a wall anywhere else can't change the search before it reaches that cell.
+The search is ref_search.py, which compare.py checks against the MIPS cell for cell.
 """
 from __future__ import annotations
 
@@ -33,8 +29,13 @@ from gen_maze import read_bin  # noqa: E402
 
 WALLS = 30
 STEP_PTS = 2
-ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy"]
-MAZES = ["empty", "open", "loops", "weighted"]
+ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy", "01bfs"]
+MAZES = ["empty", "open", "loops", "weighted", "zero_one"]
+
+
+def applies(algo, terrain) -> bool:
+    """0-1 BFS is only correct when every cost is 0 or 1 (compare.py skips it the same way)."""
+    return algo != "01bfs" or all(v <= 1 for v in terrain)
 
 
 def work(r) -> int:
@@ -85,13 +86,21 @@ def main() -> int:
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--mazes", default=",".join(MAZES))
     ap.add_argument("--algos", default=",".join(ALGOS))
+    ap.add_argument("--save-mazes", nargs="?", const=os.path.join(ROOT, "src", "mazes", "stumped"),
+                    metavar="DIR")
     a = ap.parse_args()
     rows = []
     print(f"{'maze':9s} {'algorithm':9s} {'walls':>5s} {'expanded':>15s} {'steps':>11s} {'game score':>10s} {'x expanded':>10s}")
     for maze in a.mazes.split(","):
         terrain, start, goal = read_bin(os.path.join(ROOT, "src", "mazes", maze + ".bin"))
         for algo in a.algos.split(","):
+            if not applies(algo, terrain):
+                continue
             base, best, walls, t = stump(terrain, start, goal, algo)
+            if a.save_mazes:
+                os.makedirs(a.save_mazes, exist_ok=True)
+                with open(os.path.join(a.save_mazes, f"{maze}_{algo}.bin"), "wb") as f:
+                    f.write(struct.pack("<1026i", *t, start, goal))
             ok = verify(t, start, goal, algo, best) if a.verify else None
             ratio = best.expanded / base.expanded
             print(f"{maze:9s} {algo:9s} {len(walls):5d} {base.expanded:6d} -> {best.expanded:5d} "

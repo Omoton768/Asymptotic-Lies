@@ -1,29 +1,25 @@
 // Scripted, headless run of the interactive demo, with screenshots.
 //
-// Plays the part of the Keyboard and Display MMIO Simulator (types keys into
-// 0xFFFF0004 and sets the ready bit; clears it when the program reads the key,
-// as the real tool does) and of the Bitmap Display (saves the 512x512 frame
-// buffer at 0x10010000 as a PNG). Everything else is MARS running demo.asm.
+// Stands in for the Keyboard and Display MMIO Simulator (types keys into 0xFFFF0004
+// and sets Ready) and the Bitmap Display (saves the 512x512 frame buffer at
+// 0x10010000 as a PNG).
 //
 // Build:  javac -cp Mars4_5.jar -d harness/build harness/DemoDriver.java
-// Run (from the repo root, so S / W / CUSTOM find their files):
+// Run from the repo root (scored runs append to game_scores.csv in the working directory):
 //   java -Djava.awt.headless=true -cp Mars4_5.jar:harness/build DemoDriver \
 //        src/demo.asm OUTDIR  STEP...
-// Steps, in order:
-//   k:CHARS     type each character: wait until the demo reads it, then run
-//               200k more instructions so it acts on it; "k:_" = space
-//   run:N       run N more instructions
-//   until:ADDR=VAL[,N]  run until the word at ADDR (hex, or a label from
-//               "labels" below) equals VAL, checking every 100k instructions,
-//               at most N instructions (default 200M)
-//   untilnot:ADDR=VAL[,N]  the same, until the word is NOT VAL
-//   shot:NAME   save OUTDIR/NAME.png
-//   peek:LABEL  print the word at a data label (gm_on, srch_status, ...)
-//   words:LABEL,N  print N words starting at a label, space-separated
-// Labels are looked up in the assembled program's symbol table.
-// With "-" as the only step, steps are read from stdin one per line, and
-// every step's output ends with a line "#END" (harness/test_game.py drives
-// the game this way, deciding each step from the last one's answer).
+// Steps run in order. ADDR and LABEL take a data label or 0x hex.
+//   k:CHARS                type each key, wait until the demo handles it, then run 200k more
+//                          instructions ("_" is a space)
+//   run:N                  run N more instructions
+//   until:ADDR=VAL[,N]     run until the word at ADDR is VAL, checking every 100k instructions,
+//                          for at most N (default 200M)
+//   untilnot:ADDR=VAL[,N]  the same, until the word is not VAL
+//   shot:NAME              save OUTDIR/NAME.png
+//   peek:LABEL,...         print the word at each label
+//   words:LABEL,N          print N words starting at LABEL
+// With "-" as the only step, steps come from stdin one per line, and each step's output
+// ends with "#END" (test_game.py and record_gifs.py drive the game this way).
 
 import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
@@ -77,17 +73,15 @@ public class DemoDriver {
             Globals.memory.setRawWord(RX_DATA, c);
             Globals.memory.setRawWord(RX_CTRL, Globals.memory.getRawWord(RX_CTRL) | 1);
         }
-        // Wait until the program has read the key (Ready cleared), then let the
-        // frame loop act on it. A full redraw takes ~1M instructions with no
-        // key reads, so typing on a fixed schedule would overwrite keys.
+        // Wait for the program to read the key (Ready clears). A redraw can run ~1M
+        // instructions without reading keys, so a fixed schedule would overwrite keys.
         long spent = 0;
         while ((Globals.memory.getRawWord(RX_CTRL) & 1) != 0 && !exited && spent < 100_000_000L) {
             run(20_000);
             spent += 20_000;
         }
-        // The demo moves the key into its queue (in_kq) while it waits out a
-        // frame, and handles the queue at the start of the next frame (30 ms of
-        // wall-clock time later), so also wait for that queue to drain.
+        // The demo queues the key (in_kq) and handles it at the start of the next
+        // frame, so also wait for the queue to drain.
         int head = addr("in_kq_head"), tail = addr("in_kq_tail");
         while (peek(head) != peek(tail) && !exited && spent < 100_000_000L) {
             run(20_000);
@@ -157,7 +151,7 @@ public class DemoDriver {
         }
         RegisterFile.initializeProgramCounter(false);
         new ProgramArgumentList(new ArrayList<String>()).storeProgramArguments();
-        // the keyboard tool's job: a MIPS read of the data register clears Ready
+        // Like the keyboard tool, a MIPS read of the data register clears Ready.
         Globals.memory.addObserver(new Observer() {
             public void update(Observable o, Object arg) {
                 MemoryAccessNotice n = (MemoryAccessNotice) arg;

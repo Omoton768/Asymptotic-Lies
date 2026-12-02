@@ -1,13 +1,9 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
-# build_batch.asm: the measurement build's macros (all empty), except
-# STEP_LOOP, which jumps back to the top of the step instead of returning.
-# Used only by measure_batch.asm: search_step and dp_step then run a whole
-# search in ONE call, so the per-step procedure overhead (saving and
-# restoring 9 registers on the stack, the call and return, re-reading the
-# status word) is paid once instead of once per expansion. Same algorithm,
-# same cells, same answer; only that constant changes.
+# build_batch.asm: build_measure.asm's empty macros, except STEP_LOOP, which
+# lets one call to the step routine run the whole search. The per-step call
+# overhead is then paid once instead of once per expansion; the cells and the
+# answer stay the same. Used by measure_batch.asm and most measure_*.asm.
 
 .macro DRAW_STATE (%cell)
 .end_macro
@@ -27,8 +23,14 @@
 .macro TRACE_GRAPH
 .end_macro
 
-# Go straight to the next expansion (the search ends through its found / no
-# path exits, which do return).
+# STEP_LOOP(label): jump to the next expansion instead of returning. The search
+# still returns through its found and no-path exits.
 .macro STEP_LOOP (%lab)
 	j	%lab
+.end_macro
+
+.macro TRACE_UNMAP (%dst, %src)
+.end_macro
+
+.macro GUARD_LT (%reg, %limit, %code)
 .end_macro

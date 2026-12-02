@@ -1,0 +1,10 @@
+# Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
+#
+# measure_pad.asm: rung 2, the batched build with padded per-cell arrays.
+# python3 harness/ablation.py runs it (see src/variants.md).
+
+	.include "consts.asm"
+	.include "build_batch.asm"
+	.include "variant_pad.asm"
+	.include "measure_main.asm"
+	.include "modules_soa.asm"

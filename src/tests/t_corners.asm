@@ -1,37 +1,26 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
-# t_corners.asm: smoke test for draw_cell.
+# t_corners.asm: smoke test for draw_cell (rend_draw_cell) and rend_cell_addr.
+# It draws five cells and prints each computed top-left address with OK or
+# MISMATCH. Predict each color's spot and hand-compute the addresses first.
 #
-# Order: .data, imageBuffer first; main; exit; then .include "../render.asm".
-# (render.asm's rend_cell reads the state arrays, so a maze and data.asm are
-# included too; this test only calls rend_cell_addr and rend_draw_cell.)
-# Draw cells 0, 31, 992, 1023 and 33, each a different color. Before running,
-# write down which color belongs on which corner and hand-compute each cell's
-# expected top-left address.
+# Pass when every line says OK, the colors land where you predicted, and each
+# call makes 100 stores (Instruction Statistics shows Memory = 515: 500 stores
+# plus the test's 15 loads).
 #
-# Expected (top-left pixel = 0x10010000 + row*22528 + col*44; a cell is 11x11
-# pixels on a 512-pixel-wide display, so one row of cells is 11*2048 bytes):
-#   cell    0  (row  0, col  0)  red     top-left corner       0x10010000
-#   cell   31  (row  0, col 31)  green   top-right of the grid 0x10010554
-#   cell  992  (row 31, col  0)  blue    bottom-left corner    0x100ba800
-#   cell 1023  (row 31, col 31)  yellow  bottom-right of grid  0x100bad54
-#   cell   33  (row  1, col  1)  white   one cell in diagonally 0x1001582c
-# The grid is the top-left 352x352 of the 512x512 display, so cells 31 and
-# 1023 sit 160 pixels in from the display's right edge (the panel is there).
-#
-# Pass when:
-#   - the address your code computes (print with syscall 34) matches your hand number
-#     (this program prints both and says OK or MISMATCH)
-#   - Instruction Statistics shows exactly 100 (10x10) stores per call
-#     (5 calls -> 500 stores)
-#   - every color lands where you predicted
+# It's laid out like demo.asm. render.asm refers to the state arrays, so a maze
+# and data.asm come along.
 
 	.include "../consts.asm"
+	.include "../variant_base.asm"	# DATA_PAD, which data.asm needs
 	.data
 imageBuffer:	.space DISP_BYTES
 	.include "../mazes/empty.asm"
 	.include "../data.asm"
+# Grid corners, then one cell in diagonally: red, green, blue, yellow, white.
+# Expected top-left = 0x10010000 + row*22528 + col*44 (11x11-pixel cells).
+# The grid is 352 pixels wide, so cells 31 and 1023 end 160 pixels short of
+# the display's right edge.
 t_cells:	.word 0, 31, 992, 1023, 33
 t_colors:	.word 0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFF00, 0x00FFFFFF
 t_expect:	.word 0x10010000, 0x10010554, 0x100BA800, 0x100BAD54, 0x1001582C
