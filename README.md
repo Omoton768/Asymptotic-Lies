@@ -177,5 +177,4 @@ to `results/instructions.csv`. What they show is in [results/README.md](results/
 
 ## Credits
 
-Dane Miller and Dylan Didier, COMP 3350, Auburn University, Fall 2026. Search semantics, colors and
-controls follow Roman Paolucci's *Grid World Search* (Quant Guild Library).
+Dane Miller and Dylan Didier, COMP 3350, Auburn University, Fall 2026.
