@@ -42,6 +42,10 @@ rend_mark:	.word 0		# 0, or the address of a saved terrain copy: walls that are
 				# A pointer, so this file needs no game.asm label to assemble.
 rend_shown:	.space 4096	# color last drawn in each left-half cell (0 = unknown)
 rend_shown_r:	.space 4096	# same for the pinned mini map (compare view)
+rend_tick:	.word 0		# 0, or a routine to call after every cell of a full
+				# redraw (the demo's keyboard pump, so keys typed during
+				# a long redraw aren't lost). A pointer, so this file
+				# needs no input.asm label to assemble.
 	.text
 
 # REND_TOPLEFT: t0 = address of cell a0's top-left pixel. Uses $t1, $t2.
@@ -88,8 +92,16 @@ rend_dc_row:
 	jr	$ra
 
 # rend_draw_frame(a0 = cell, a1 = color): a 2-pixel ring just inside the
-# cell's 12x12 (the edit cursor). Leaf. Clobbers $t0-$t2. 80 stores.
+# cell's 12x12 (the cursor). The cell no longer shows its plain color, so its
+# rend_shown entry is cleared. Leaf. Clobbers $t0-$t2. 80 stores.
+# rend_draw_ring(a0 = cell, a1 = color): the same ring without touching
+# rend_shown (rend_cell_unring uses it to paint the cursor back out).
 rend_draw_frame:
+	la	$t0, rend_shown
+	sll	$t1, $a0, 2
+	addu	$t0, $t0, $t1
+	sw	$zero, 0($t0)		# forget it, so the next rend_cell redraws it
+rend_draw_ring:
 	REND_TOPLEFT
 	li	$t2, 12
 rend_fr_tb:				# pixel rows 0, 1, 10 and 11, all 12 pixels
@@ -111,8 +123,6 @@ rend_fr_side:				# pixel columns 0, 1, 10 and 11, rows 2..9
 	addiu	$t0, $t0, 2048
 	addiu	$t2, $t2, -1
 	bnez	$t2, rend_fr_side
-	sll	$t0, $a0, 2		# the cell no longer shows its plain color:
-	sw	$zero, rend_shown($t0)	# forget it, so the next rend_cell redraws it
 	jr	$ra
 
 # rend_draw_cell_mini(a0 = cell, a1 = color): the cell in the pinned mini map,
@@ -145,12 +155,18 @@ rend_draw_cell_mini:
 
 # rend_cell(a0 = cell): pick the cell's color from the state arrays, draw it.
 # rend_cell_right(a0 = cell): the same, drawn in the pinned mini map.
+# rend_cell_unring(a0 = cell): the same for the cell the cursor just left:
+# paints only where the cursor ring was.
 # Leaf (ends by jumping into the draw routine held in $t9, or returning if the
 # cell already shows that color). Clobbers $t0-$t5, $t8, $t9 and $a1.
 # Priority: start, goal, wall, path, expanded, frontier, unvisited.
 rend_cell:
 	la	$t9, rend_draw_cell
 	la	$t8, rend_shown
+	j	rend_c_start
+rend_cell_unring:			# the cursor left this cell: only its ring
+	la	$t9, rend_draw_ring	# needs repainting (80 stores, not 144),
+	la	$t8, rend_shown		# since the inside never changed under it
 	j	rend_c_start
 rend_cell_right:
 	la	$t9, rend_draw_cell_mini
@@ -219,6 +235,10 @@ rend_draw_maze:
 rend_dm_loop:
 	move	$a0, $s0
 	jal	rend_cell
+	lw	$t9, rend_tick		# let the demo collect keys
+	beqz	$t9, rend_dm_next
+	jalr	$t9
+rend_dm_next:
 	addiu	$s0, $s0, 1
 	slti	$t0, $s0, NCELLS
 	bnez	$t0, rend_dm_loop
@@ -237,6 +257,10 @@ rend_draw_pinned:
 rend_dp_loop:
 	move	$a0, $s0
 	jal	rend_cell_right
+	lw	$t9, rend_tick
+	beqz	$t9, rend_dp_next
+	jalr	$t9
+rend_dp_next:
 	addiu	$s0, $s0, 1
 	slti	$t0, $s0, NCELLS
 	bnez	$t0, rend_dp_loop

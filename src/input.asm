@@ -12,14 +12,16 @@
 # Only typed characters arrive: no arrow keys, no mouse.
 #
 # The demo is the stump-the-search game (game.asm). Keys (also on screen):
-#   w a s d move the cursor   x add a wall here, or take one of yours back
+#   w a s d move the cursor (W A S D with Shift: 4 cells at a time)
+#   x add a wall here, or take one of yours back
 #   space run / pause (scores the run)   n step   r reset the run
 #   + / - speed   c clear your walls (new round on the same maze)
 #   1-7 new round with BFS, DFS, Dijkstra, A*, Greedy, 0-1 BFS or the DP sweep
 #   l new round on the next layout   m new round on a random maze   q quit
-# Letters work in either case (the panel shows them as capitals, and Caps Lock
-# shouldn't break anything). While a round's baseline run plays, every key but
-# q is ignored: space would pause it and the others would restart it.
+# Letters work in either case (the panel shows them as capitals); the only
+# difference is that Shift (or Caps Lock) makes w a s d jump 4 cells. While a
+# round's baseline run plays, every key but q is ignored: space would pause it
+# and the others would restart it.
 #
 # in_dispatch only decides WHAT should happen and returns an ACT_* code;
 # demo.asm's main owns the run state and carries it out. Cursor moves and the
@@ -87,10 +89,12 @@ in_dispatch:
 	sw	$s0, 0($sp)
 	move	$s0, $a0
 	li	$v1, 0
+	li	$a1, 1			# cursor cells per w/a/s/d press
 	addiu	$t1, $s0, -65		# 'A'..'Z' -> 'a'..'z'
 	sltiu	$t1, $t1, 26
 	beqz	$t1, in_cased
 	addiu	$s0, $s0, 32
+	li	$a1, 4			# Shift: jump 4 cells
 in_cased:
 	lw	$t0, demo_gbase		# baseline run playing: only q works
 	beqz	$t0, in_keys
@@ -153,22 +157,29 @@ in_nothing:
 	li	$v0, ACT_NONE
 	j	in_done
 
-in_move:				# a0 = offset; only during a round, and
-	lw	$t0, gm_on		# never onto the wall border
-	beqz	$t0, in_nothing
+in_move:				# a0 = offset, a1 = up to how many cells;
+	lw	$t0, gm_on		# only during a round, and never onto
+	beqz	$t0, in_nothing		# the wall border (stop just inside it)
 	lw	$t0, in_cursor
-	addu	$t1, $t0, $a0
-	sra	$t2, $t1, 5		# row 1..30
+	move	$t1, $t0
+in_mv_step:
+	addu	$t3, $t1, $a0
+	sra	$t2, $t3, 5		# row 1..30
 	addiu	$t2, $t2, -1
 	sltiu	$t2, $t2, 30
-	beqz	$t2, in_nothing
-	andi	$t2, $t1, 31		# col 1..30
+	beqz	$t2, in_mv_stop
+	andi	$t2, $t3, 31		# col 1..30
 	addiu	$t2, $t2, -1
 	sltiu	$t2, $t2, 30
-	beqz	$t2, in_nothing
+	beqz	$t2, in_mv_stop
+	move	$t1, $t3
+	addiu	$a1, $a1, -1
+	bnez	$a1, in_mv_step
+in_mv_stop:
+	beq	$t1, $t0, in_nothing	# already at the border
 	sw	$t1, in_cursor
-	move	$a0, $t0		# redraw the cell we left
-	jal	rend_cell
+	move	$a0, $t0		# paint the ring out of the cell we left
+	jal	rend_cell_unring
 	jal	in_draw_cursor
 	j	in_nothing
 

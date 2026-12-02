@@ -73,6 +73,8 @@ demo_actions:	.word demo_a_none, demo_a_run, demo_a_step, demo_a_reset, demo_a_a
 	.text
 	.globl main
 main:
+	la	$t0, in_pump		# full redraws collect keys as they go, so
+	sw	$t0, rend_tick		# keys typed meanwhile aren't lost
 	li	$a0, A_ASTAR		# A* is the most fun to stump
 	jal	algo_select
 	jal	run_init
@@ -103,6 +105,7 @@ demo_f_steps:
 	lw	$t9, srch_stepfn
 	jalr	$t9
 	bnez	$v0, demo_f_finished
+	jal	in_pump			# keys typed during a long frame aren't lost
 	addiu	$s0, $s0, -1
 	bnez	$s0, demo_f_steps
 	j	demo_f_stats
@@ -122,7 +125,8 @@ demo_f_sleep:
 	jal	demo_wait		# not SLEEP: see demo_wait
 	j	demo_frame
 
-# demo_wait(): let about FRAME_MS milliseconds pass, collecting keys.
+# demo_wait(): let about FRAME_MS milliseconds pass, collecting keys, but stop
+# as soon as a key is waiting so it's handled right away (moves feel instant).
 # Syscall 32 (the SLEEP macro) would be simpler, but MARS holds its memory
 # lock for the whole sleep, and a key typed then can deadlock the keyboard
 # tool (see input.asm). This loop reads the clock (syscall 30) instead, so the
@@ -137,11 +141,15 @@ demo_wait:
 	move	$s2, $a0
 demo_w_loop:
 	jal	in_pump
+	lw	$t0, in_kq_head		# a key is waiting: handle it now
+	lw	$t1, in_kq_tail
+	bne	$t0, $t1, demo_w_done
 	li	$v0, 30
 	syscall
 	subu	$t0, $a0, $s2		# ms since we started waiting
 	sltiu	$t0, $t0, FRAME_MS
 	bnez	$t0, demo_w_loop
+demo_w_done:
 	lw	$s2, 0($sp)
 	lw	$ra, 4($sp)
 	addiu	$sp, $sp, 8

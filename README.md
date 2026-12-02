@@ -35,7 +35,7 @@ Your high score is the best of every round since the program started. Each new b
 
 | Key | Action |
 |-----|--------|
-| `w` `a` `s` `d` | move the cursor |
+| `w` `a` `s` `d` | move the cursor; with Shift (`W` `A` `S` `D`) it jumps 4 cells |
 | `x` | add a wall here, or take one of yours back |
 | `space` | run / pause; a finished run scores |
 | `n` / `r` | one step / reset the run (your walls stay) |
@@ -46,7 +46,7 @@ Your high score is the best of every round since the program started. Each new b
 | `m` | new round on a random maze |
 | `q` | quit |
 
-Letters work in either case. MARS gives programs no mouse input (the Bitmap Display only shows pixels), so walls are placed with the keyboard cursor.
+Letters work in either case (Shift only matters for the jump). Keys are handled the moment they arrive, even while the maze is being redrawn, so fast typing doesn't drop moves. MARS gives programs no mouse input (the Bitmap Display only shows pixels), so walls are placed with the keyboard cursor.
 
 **The screen.** The maze fills the top-left 416×416 (each cell is 12×12 pixels). The panel around it is drawn in pixel text by `stats.asm`:
 
