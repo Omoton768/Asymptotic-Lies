@@ -1,12 +1,12 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# demo.asm: entry point for the animated, interactive build.
+# demo.asm: entry point for the animated, interactive build: the
+# stump-the-search game (rules in game.asm). It opens straight into a round.
 #
 # Connect Bitmap Display (1x1 units, 512 wide, 512 HIGH, base 0x10010000) and
 # the Keyboard and Display MMIO Simulator (only its keyboard box is used: click
-# it, then type). Set the Run speed slider to max. Launch MARS from the repo
-# root only if you want S / W / the CUSTOM layout to find their files.
+# it, then type). Set the Run speed slider to max.
 #
 # Required order in this file (MARS lays memory out in the order it reads it):
 #   1. .include "consts.asm", then "build_demo.asm"   emit nothing; must precede every use
@@ -23,11 +23,13 @@
 # Every pixel store makes the Bitmap Display repaint, so the side panel's
 # stats refresh about 4 times a second while a search runs (every frame when
 # idle, which costs nothing when nothing changed).
+# A round: the selected algorithm first solves the maze as it is (the
+# baseline, played at top speed), which is pinned to the mini map; then the
+# player adds walls (input.asm) and runs the search again to score.
 # The top-left 416x416 of the display is the live grid. The panel (stats.asm)
-# is the column on its right (stats, color key, pinned-run caption) and the
-# strip below it (controls for the current mode); in the corner they share
-# sits a mini map of the run pinned with v, so two algorithms can be compared
-# on one maze.
+# is the column on its right (game numbers, search numbers, color key) and the
+# strip below it (the controls); in the corner they share sits the mini map
+# of the round's baseline run.
 # Keys are listed in input.asm and on screen.
 
 	.include "consts.asm"
@@ -42,12 +44,11 @@ imageBuffer:	.space DISP_BYTES
 demo_running:	.word 0		# 1 = stepping every frame
 demo_speed:	.word 2		# steps per frame = 1 << demo_speed (0..8)
 demo_layout:	.word 1		# layout shown: 0-6 the bank (starts on LOOPS, the
-				# maze included above), 7 CUSTOM (custom.bin), 8 RANDOM
-demo_modified:	.word 0		# 1 = edited since it was loaded (shown as '*')
-demo_dirty:	.word 0		# 1 = maze painted since the last run_init; init before stepping
+				# maze included above), 7 RANDOM
+demo_dirty:	.word 0		# 1 = wall added since the last run_init; init before stepping
 demo_gbase:	.word 0		# 1 = a game round's baseline run is playing
 demo_frame_n:	.word 0		# frame counter (stats refresh every 8th frame while running)
-# compare view: the run pinned to the mini map (key v)
+# the round's baseline run, pinned to the mini map
 demo_pin_valid:	.word 0		# 1 = the mini map shows a pinned run
 demo_pin_algo:	.word 0		# its algorithm id, move set and counters
 demo_pin_moves:	.word 0
@@ -56,32 +57,30 @@ demo_pin_exp:	.word 0
 demo_pin_peak:	.word 0
 demo_pin_steps:	.word 0
 demo_pin_cost:	.word 0
-demo_mz_custom:	.asciiz "src/mazes/custom.bin"	# S saves here; the CUSTOM layout loads it
-demo_n_custom:	.asciiz "CUSTOM  "
 demo_n_random:	.asciiz "RANDOM  "
 	.align 2
 demo_layout_names: .word mzb_n_perfect, mzb_n_loops, mzb_n_empty, mzb_n_open, mzb_n_weighted
-		.word mzb_n_zero_one, mzb_n_dp, demo_n_custom, demo_n_random
+		.word mzb_n_zero_one, mzb_n_dp, demo_n_random
 demo_actions:	.word demo_a_none, demo_a_run, demo_a_step, demo_a_reset, demo_a_algo
-		.word demo_a_faster, demo_a_slower, demo_a_moves, demo_a_maze, demo_a_clear
-		.word demo_a_scatter, demo_a_randmaze, demo_a_load, demo_a_save, demo_a_result
-		.word demo_a_quit, demo_a_edit, demo_a_paint, demo_a_pin, demo_a_game
+		.word demo_a_faster, demo_a_slower, demo_a_wall, demo_a_nextmaze
+		.word demo_a_randmaze, demo_a_clearwalls, demo_a_quit
 
 	.eqv FRAME_MS 30
 	.eqv MAX_SPEED 6		# 64 steps per frame, like the reference
-	.eqv NLAYOUTS 8		# L cycles 0..7: the 7 bank layouts, then CUSTOM
-	.eqv L_CUSTOM 7
-	.eqv L_RANDOM 8
+	.eqv NLAYOUTS 7		# l cycles through the 7 bank layouts
+	.eqv L_RANDOM 7
 
 	.text
 	.globl main
 main:
-	li	$a0, A_BFS
+	la	$t0, in_pump		# full redraws collect keys as they go, so
+	sw	$t0, rend_tick		# keys typed meanwhile aren't lost
+	li	$a0, A_ASTAR		# A* is the most fun to stump
 	jal	algo_select
 	jal	run_init
-	jal	rend_draw_maze
 	jal	rend_panel_fill		# panel background and cell lines (also clears old pixels)
 	jal	st_full
+	jal	demo_new_round		# the program is the game: start a round
 
 demo_frame:
 	jal	in_poll			# v0 = key or -1
@@ -99,10 +98,14 @@ demo_f_run:
 	lw	$t0, demo_speed
 	li	$s0, 1
 	sllv	$s0, $s0, $t0		# steps this frame
+	lw	$t0, demo_gbase		# a game's baseline plays at top speed, so
+	beqz	$t0, demo_f_steps	# the round starts about a second after h
+	li	$s0, 64
 demo_f_steps:
 	lw	$t9, srch_stepfn
 	jalr	$t9
 	bnez	$v0, demo_f_finished
+	jal	in_pump			# keys typed during a long frame aren't lost
 	addiu	$s0, $s0, -1
 	bnez	$s0, demo_f_steps
 	j	demo_f_stats
@@ -122,7 +125,8 @@ demo_f_sleep:
 	jal	demo_wait		# not SLEEP: see demo_wait
 	j	demo_frame
 
-# demo_wait(): let about FRAME_MS milliseconds pass, collecting keys.
+# demo_wait(): let about FRAME_MS milliseconds pass, collecting keys, but stop
+# as soon as a key is waiting so it's handled right away (moves feel instant).
 # Syscall 32 (the SLEEP macro) would be simpler, but MARS holds its memory
 # lock for the whole sleep, and a key typed then can deadlock the keyboard
 # tool (see input.asm). This loop reads the clock (syscall 30) instead, so the
@@ -137,11 +141,15 @@ demo_wait:
 	move	$s2, $a0
 demo_w_loop:
 	jal	in_pump
+	lw	$t0, in_kq_head		# a key is waiting: handle it now
+	lw	$t1, in_kq_tail
+	bne	$t0, $t1, demo_w_done
 	li	$v0, 30
 	syscall
 	subu	$t0, $a0, $s2		# ms since we started waiting
 	sltiu	$t0, $t0, FRAME_MS
 	bnez	$t0, demo_w_loop
+demo_w_done:
 	lw	$s2, 0($sp)
 	lw	$ra, 4($sp)
 	addiu	$sp, $sp, 8
@@ -193,9 +201,18 @@ demo_as_done:
 demo_a_reset:
 	j	demo_restart		# tail call
 
-demo_a_algo:
-	sw	$a0, srch_algo
-	j	demo_restart
+demo_a_algo:				# 1-7: new round with that algorithm
+	addiu	$sp, $sp, -8
+	sw	$ra, 4($sp)
+	sw	$s1, 0($sp)
+	move	$s1, $a0
+	jal	demo_end_round
+	sw	$s1, srch_algo
+	jal	demo_new_round
+	lw	$s1, 0($sp)
+	lw	$ra, 4($sp)
+	addiu	$sp, $sp, 8
+	jr	$ra
 
 demo_a_faster:
 	lw	$t0, demo_speed
@@ -214,55 +231,23 @@ demo_a_slower:
 demo_asl_done:
 	jr	$ra
 
-demo_a_moves:
-	lw	$t0, srch_moves
-	xori	$t0, $t0, 1
-	sw	$t0, srch_moves
-	j	demo_restart
-
-demo_a_maze:				# start or goal moved
-	addiu	$sp, $sp, -8
-	sw	$ra, 4($sp)
-	sw	$s1, 0($sp)
-	li	$t0, 1
-	sw	$t0, demo_modified
-	jal	demo_unpin		# the pinned run was on the old maze
-	lw	$s1, srch_expanded	# had the search started?
-	sw	$zero, demo_running
-	sw	$zero, demo_dirty
-	jal	run_init		# new endpoints: start the search over
-	beqz	$s1, demo_am_quick
-	jal	rend_draw_maze		# old search colors on screen: redraw all
-	jal	in_draw_cursor
-demo_am_quick:				# else input.asm already redrew the edited cells
-	lw	$s1, 0($sp)
-	lw	$ra, 4($sp)
-	addiu	$sp, $sp, 8
-	jr	$ra
-
-demo_a_paint:				# a wall or cost under the cursor changed
+demo_a_wall:				# the player added or took back a wall
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
-	lw	$t0, gm_on		# game walls are temporary: not an edit
-	bnez	$t0, demo_ap_game
-	li	$t0, 1
-	sw	$t0, demo_modified
-demo_ap_game:
-	jal	demo_unpin
 	sw	$zero, demo_running
 	lw	$t0, srch_expanded
-	beqz	$t0, demo_ap_lazy
-	jal	demo_restart		# first edit after a search: clear its colors
-	j	demo_ap_done
-demo_ap_lazy:				# nothing searched yet: skip the 1024-cell
-	li	$t0, 1			# reset on every painted cell and do it once,
-	sw	$t0, demo_dirty		# when the next run or step starts
-demo_ap_done:
+	beqz	$t0, demo_aw_lazy
+	jal	demo_restart		# first wall after a run: clear its colors
+	j	demo_aw_done
+demo_aw_lazy:				# nothing searched yet: skip the 1024-cell
+	li	$t0, 1			# reset on every wall and do it once, when
+	sw	$t0, demo_dirty		# the next run or step starts
+demo_aw_done:
 	lw	$ra, 0($sp)
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-demo_a_pin:				# copy this run to the mini map (compare view)
+demo_pin:				# copy this run to the mini map (the baseline)
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
 	li	$t0, 1
@@ -292,7 +277,7 @@ demo_pn_moves:
 	jr	$ra
 
 # demo_unpin(): if a run is pinned, blank the mini map and forget it.
-# During a game round the pin is the baseline, so it stays.
+# During a round the pin is its baseline, so it stays.
 demo_unpin:
 	lw	$t0, gm_on
 	bnez	$t0, demo_up_none
@@ -308,48 +293,39 @@ demo_unpin:
 demo_up_none:
 	jr	$ra
 
-# demo_a_game(): h starts a stump-the-search round, or ends the current one.
-# Start: the selected algorithm solves the maze as it is (the baseline),
-# animated by the normal frame loop; demo_finished then pins that run to the
-# mini map and hands the player GAME_WALLS walls. End: the original maze
-# comes back.
-demo_a_game:
+# demo_new_round(): start a round on the maze as it is now. The selected
+# algorithm first solves it (the baseline, played at top speed by the frame
+# loop, with other keys ignored); demo_finished then pins that run to the mini
+# map and hands the player GAME_WALLS walls. Call demo_end_round first if a
+# round is on.
+demo_new_round:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
-	lw	$t0, gm_on
-	bnez	$t0, demo_g_end
+	jal	gm_prepare		# clear the last round's numbers
+	jal	demo_unpin		# and its baseline
 	jal	gm_backup		# remember the maze as it is
 	jal	demo_restart
 	li	$t0, 1
 	sw	$t0, demo_gbase		# this run is the baseline
 	sw	$t0, demo_running	# play it in the frame loop
-	j	demo_g_done
-demo_g_end:
-	jal	demo_end_round
-demo_g_done:
+	jal	st_draw			# show ROUND: BASELINE and a full set of walls now
 	lw	$ra, 0($sp)
 	addiu	$sp, $sp, 4
 	jr	$ra
 
-# demo_end_round(): put the original maze back and leave game mode.
+# demo_end_round(): if a round is on, end it and put the maze back as it was
+# before the player's walls. Leaf (tail-calls gm_restore, which is a leaf).
 demo_end_round:
-	addiu	$sp, $sp, -4
-	sw	$ra, 0($sp)
-	jal	gm_restore		# original maze back
+	lw	$t0, gm_on
+	beqz	$t0, demo_er_done
 	sw	$zero, gm_on
-	sw	$zero, in_edit
-	li	$t0, -2
-	sw	$t0, in_brush
-	jal	demo_unpin
-	jal	demo_restart
-	jal	st_draw
-	lw	$ra, 0($sp)
-	addiu	$sp, $sp, 4
+	j	gm_restore
+demo_er_done:
 	jr	$ra
 
 # demo_finished(): a run just ended (found or no path). Stops the frame loop's
-# stepping, and in a game either starts the round (if this was the baseline)
-# or scores the player's run.
+# stepping, and either starts the round (if this was the baseline) or scores
+# the player's run.
 demo_finished:
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
@@ -364,17 +340,18 @@ demo_fin_base:				# the baseline just finished
 	sw	$zero, demo_gbase
 	lw	$t0, srch_status
 	li	$t1, ST_FOUND
-	bne	$t0, $t1, demo_fin_done	# no path even now: nothing to play
-	jal	demo_a_pin		# baseline on the mini map
+	bne	$t0, $t1, demo_fin_nopath	# no path even now: nothing to play
+	jal	demo_pin		# baseline on the mini map
 	jal	gm_score		# the baseline is scored like every other run
 	move	$a0, $v0
-	jal	gm_begin
-	li	$t0, 1			# show the cursor, no brush
-	sw	$t0, in_edit
-	li	$t0, -2
-	sw	$t0, in_brush
-	jal	demo_restart		# clean left half for the player
+	jal	gm_begin		# round on: the cursor shows from here
+	jal	demo_restart		# clean grid for the player
 	jal	st_draw_game
+	j	demo_fin_done
+demo_fin_nopath:			# say why no round started (stats.asm)
+	li	$t0, 1
+	sw	$t0, gm_nopath
+	jal	st_draw
 demo_fin_done:
 	lw	$ra, 0($sp)
 	addiu	$sp, $sp, 4
@@ -389,100 +366,57 @@ demo_init_if_dirty:
 demo_id_clean:
 	jr	$ra
 
-demo_a_clear:
+demo_a_clearwalls:			# c: new round on the same maze, walls gone
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
-	jal	mg_clear
-	li	$t0, 1
-	sw	$t0, demo_modified
-	j	demo_after_change
+	jal	demo_end_round		# puts the maze back as it was
+	jal	demo_new_round
+	lw	$ra, 0($sp)
+	addiu	$sp, $sp, 4
+	jr	$ra
 
-demo_a_scatter:
+demo_a_randmaze:			# m: new round on a random perfect maze
 	addiu	$sp, $sp, -4
 	sw	$ra, 0($sp)
-	jal	mg_scatter
-	li	$t0, 1
-	sw	$t0, demo_modified
-	j	demo_after_change
-
-demo_a_randmaze:
-	addiu	$sp, $sp, -4
-	sw	$ra, 0($sp)
+	jal	demo_end_round
 	jal	mg_maze
 	li	$t0, L_RANDOM
 	sw	$t0, demo_layout
-	sw	$zero, demo_modified
-	j	demo_after_change
+	jal	demo_new_round
+	lw	$ra, 0($sp)
+	addiu	$sp, $sp, 4
+	jr	$ra
 
-demo_a_load:				# L: switch to the next layout
-	addiu	$sp, $sp, -8		# (in a round: end it, switch, start a new one)
-	sw	$ra, 4($sp)
-	sw	$s1, 0($sp)
-	lw	$s1, gm_on
-	beqz	$s1, demo_al_next
+demo_a_nextmaze:			# l: new round on the next built-in layout
+	addiu	$sp, $sp, -4
+	sw	$ra, 0($sp)
 	jal	demo_end_round
-demo_al_next:
 	lw	$t0, demo_layout
 	addiu	$t0, $t0, 1
 	slti	$t1, $t0, NLAYOUTS
-	bnez	$t1, demo_al_set
-	li	$t0, 0			# wrap (RANDOM also wraps to the first)
-demo_al_set:
+	bnez	$t1, demo_nm_set
+	li	$t0, 0			# wrap (RANDOM also goes back to the first)
+demo_nm_set:
 	sw	$t0, demo_layout
-	li	$t1, L_CUSTOM
-	bne	$t0, $t1, demo_al_bank
-	la	$a0, demo_mz_custom	# CUSTOM: the file S saved, if MARS can find it
-	jal	fio_load_maze
-	bgez	$v0, demo_al_loaded
-	sw	$zero, demo_layout	# no custom.bin here: go round to the first layout
-	li	$t0, 0
-demo_al_bank:				# copy bank layout t0 into terrain/start/goal
-	sll	$t0, $t0, 2
+	sll	$t0, $t0, 2		# copy bank layout t0 into terrain/start/goal
 	lw	$t2, mzb_table($t0)
 	la	$t3, terrain
 	li	$t4, 1026
-demo_al_copy:
+demo_nm_copy:
 	lw	$t5, 0($t2)
 	sw	$t5, 0($t3)
 	addiu	$t2, $t2, 4
 	addiu	$t3, $t3, 4
 	addiu	$t4, $t4, -1
-	bnez	$t4, demo_al_copy
-demo_al_loaded:
-	sw	$zero, demo_modified
-	jal	demo_unpin
-	jal	demo_restart
-	beqz	$s1, demo_al_done
-	jal	demo_a_game		# a round was on: start a new one here
-demo_al_done:
-	lw	$s1, 0($sp)
-	lw	$ra, 4($sp)
-	addiu	$sp, $sp, 8
+	bnez	$t4, demo_nm_copy
+	jal	demo_new_round
+	lw	$ra, 0($sp)
+	addiu	$sp, $sp, 4
 	jr	$ra
-
-demo_a_save:
-	la	$a0, demo_mz_custom
-	j	fio_save_maze		# tail call
-
-demo_a_result:
-	j	fio_append_result	# tail call
 
 demo_a_quit:
 	li	$v0, 10
 	syscall
-
-demo_a_edit:				# edit mode on/off: stop running
-	sw	$zero, demo_running
-	jr	$ra
-
-# demo_after_change: shared tail of the maze-changing actions. Expects the
-# caller's $ra saved at 0($sp) (4 bytes).
-demo_after_change:
-	jal	demo_unpin		# the pinned run was on the old maze
-	jal	demo_restart
-	lw	$ra, 0($sp)
-	addiu	$sp, $sp, 4
-	jr	$ra
 
 # demo_restart(): stop, start the selected algorithm over, redraw everything.
 demo_restart:
@@ -491,6 +425,7 @@ demo_restart:
 	sw	$zero, demo_running
 	sw	$zero, demo_dirty
 	sw	$zero, demo_gbase	# any restart abandons a baseline in progress
+	sw	$zero, gm_nopath	# and clears the "no path to play" note
 	jal	run_init
 	jal	rend_draw_maze
 	jal	in_draw_cursor

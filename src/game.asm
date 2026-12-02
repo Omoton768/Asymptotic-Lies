@@ -18,17 +18,19 @@
 # mazes, while BFS and Dijkstra do nearly all the work whatever you build (for
 # those, the longer path is where the points are).
 #
-# demo.asm runs the round (start, end, runs); this module owns the rules:
+# demo.asm runs the rounds (start, end, runs); this module owns the rules:
 # the copy of the original maze, the wall budget, and the scores.
 
 	.data
 	.align 2
 gm_on:		.word 0		# 1 = a round is in progress
-gm_left:	.word 0		# walls the player can still place
+gm_left:	.word GAME_WALLS	# walls the player can still place
 gm_base:	.word 0		# baseline: cells expanded on the original maze
 gm_last:	.word -1	# last run's score; -1 = no run yet, -2 = goal blocked
 gm_best:	.word 0		# best score this round
 gm_high:	.word 0		# high score: best of every round since the program started
+gm_nopath:	.word 0		# 1 = the last h found no path, so no round started
+				# (the panel says so until the next restart)
 gm_orig:	.space 4104	# the maze as the round started (terrain, start, goal)
 	.text
 
@@ -52,6 +54,16 @@ gm_cp_loop:
 	addiu	$t1, $t1, 4
 	addiu	$t2, $t2, -1
 	bnez	$t2, gm_cp_loop
+	jr	$ra
+
+# gm_prepare(): before a new round's baseline run: no score yet, a full set
+# of walls, and no "no path" note. Leaf.
+gm_prepare:
+	li	$t0, -1
+	sw	$t0, gm_last
+	li	$t0, GAME_WALLS
+	sw	$t0, gm_left
+	sw	$zero, gm_nopath
 	jr	$ra
 
 # gm_begin(a0 = baseline score): start the round's bookkeeping. Leaf.

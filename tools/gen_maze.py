@@ -109,40 +109,63 @@ def loops(seed: int, fraction: float = 0.15) -> tuple[list[int], int, int]:
     return t, s, g
 
 
-def scattered(seed: int, wall_frac: float, weight_fn) -> tuple[list[int], int, int]:
-    """Open field with random wall blocks; weight_fn(rng) picks each open cell's cost."""
+def costed(t: list[int], seed: int, cost_fn) -> list[int]:
+    """Give every open cell (except start/goal handled by the caller) a cost."""
     rng = random.Random(seed)
-    s, g = idx(1, 1), idx(30, 30)
-    while True:
-        t = blank(1)
-        for r in range(1, 31):
-            for c in range(1, 31):
-                i = idx(r, c)
-                if i in (s, g):
-                    continue
-                t[i] = WALL if rng.random() < wall_frac else weight_fn(rng)
-        t[s] = t[g] = 1
-        if reachable(t, s, g):
-            return t, s, g
+    return [WALL if v == WALL else cost_fn(rng) for v in t]
 
 
-def empty_grid() -> tuple[list[int], int, int]:
-    """No inner walls, unit costs: shows BFS rings and the A* cone best."""
-    return blank(1), idx(1, 1), idx(30, 30)
+def right_down_ok(t: list[int], s: int, g: int) -> bool:
+    """True if the goal can be reached moving only right or down (DP sweep)."""
+    ok = [False] * N
+    ok[s] = True
+    for r in range(1, ROWS - 1):
+        for c in range(1, COLS - 1):
+            i = idx(r, c)
+            if t[i] != WALL and not ok[i]:
+                ok[i] = ok[i - 1] or ok[i - COLS]
+    return ok[g]
+
+
+def staircase_maze(seed: int) -> tuple[list[int], int, int]:
+    """A maze with loops plus one carved right/down staircase from start to
+    goal, so the DP sweep (right and down moves only) always has a route."""
+    t, s, g = loops(seed, 0.30)
+    rng = random.Random(seed + 2000)
+    r, c = 1, 1
+    while (r, c) != (29, 29):
+        if r == 29 or (c < 29 and rng.random() < 0.5):
+            c += 1
+        else:
+            r += 1
+        if t[idx(r, c)] == WALL:
+            t[idx(r, c)] = 1
+    assert right_down_ok(t, s, g)
+    return t, s, g
+
+
+def with_costs(builder, seed: int, cost_fn):
+    t, s, g = builder()
+    t = costed(t, seed, cost_fn)
+    t[s] = t[g] = 1
+    assert reachable(t, s, g)
+    return t, s, g
 
 
 MAZES = {
-    # name: (builder, description)
-    "perfect": (lambda: perfect(7), "perfect maze, unit costs (one path)"),
-    "loops": (lambda: loops(11), "maze with loops, unit costs"),
-    "empty": (empty_grid, "no inner walls, unit costs"),
-    "open": (lambda: scattered(21, 0.28, lambda rng: 1), "random obstacles, unit costs"),
-    "weighted": (lambda: scattered(5, 0.15, lambda rng: rng.randint(2, 9) if rng.random() < 0.4 else 1),
-                 "random obstacles, costs 1-9 (Dijkstra vs BFS)"),
-    "zero_one": (lambda: scattered(13, 0.15, lambda rng: rng.randint(0, 1)),
-                 "random obstacles, costs 0 or 1 (0-1 BFS vs Dijkstra)"),
-    "dp": (lambda: scattered(3, 0.0, lambda rng: rng.randint(1, 9)),
-           "no inner walls, costs 1-9 (DP sweep vs right/down Dijkstra)"),
+    # name: (builder, description). Every layout is a carved maze; they differ
+    # in how many shortcut walls are knocked out and in what cells cost.
+    "perfect": (lambda: perfect(7), "perfect maze, unit costs (exactly one path)"),
+    "loops": (lambda: loops(11), "maze with a few shortcuts, unit costs"),
+    "empty": (lambda: loops(17, 0.65), "wide maze: most inner walls knocked out (shown as WIDE)"),
+    "open": (lambda: loops(21, 0.45), "maze with many shortcuts, unit costs"),
+    "weighted": (lambda: with_costs(lambda: loops(5, 0.30), 55,
+                                    lambda rng: rng.randint(2, 9) if rng.random() < 0.4 else 1),
+                 "maze with shortcuts, costs 1-9 (Dijkstra vs BFS)"),
+    "zero_one": (lambda: with_costs(lambda: loops(13, 0.30), 63, lambda rng: rng.randint(0, 1)),
+                 "maze with shortcuts, costs 0 or 1 (0-1 BFS vs Dijkstra)"),
+    "dp": (lambda: with_costs(lambda: staircase_maze(3), 33, lambda rng: rng.randint(1, 9)),
+           "maze with a right/down route, costs 1-9 (DP sweep vs right/down Dijkstra)"),
 }
 
 
@@ -185,6 +208,9 @@ def read_bin(path: str) -> tuple[list[int], int, int]:
     return words[:N], words[N], words[N + 1]
 
 
+DISPLAY = {"empty": "WIDE"}  # on-screen names that differ from the file name
+
+
 def write_bank(path: str, mazes: list[tuple[str, list[int], int, int]]) -> None:
     """Every maze in one data file for the demo's L key (no file I/O needed).
     Each layout is 1026 words laid out like terrain/maze_start/maze_goal, so
@@ -205,7 +231,7 @@ def write_bank(path: str, mazes: list[tuple[str, list[int], int, int]]) -> None:
     lines.append("mzb_table:\t.word " + ", ".join(f"mzb_{n}" for n, *_ in mazes))
     lines.append("mzb_names:\t.word " + ", ".join(f"mzb_n_{n}" for n, *_ in mazes))
     for name, *_ in mazes:
-        label = name.upper().replace("_", "-")
+        label = DISPLAY.get(name, name.upper().replace("_", "-"))
         lines.append(f'mzb_n_{name}:\t.asciiz "{label:<8s}"')
     lines.append("\t.align 2")
     with open(path, "w", newline="\n") as f:
