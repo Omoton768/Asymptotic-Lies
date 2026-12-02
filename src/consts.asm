@@ -46,14 +46,24 @@
 
 # ---- colors (0x00RRGGBB), from the Quant Guild reference palette ------------
 # Display: 512x512 pixels (Bitmap Display: unit 1x1, 512 x 512, base 0x10010000).
-# The grid is the top-left 416x416: 32 cells of 13 pixels (12 painted + a black
-# line). The panel is the 96-pixel column on the right and the 96-pixel strip
-# along the bottom; the pinned run's mini map is the 96x96 corner they share.
+# The grid is the top-left 352x352: 32 cells of 11 pixels (10 painted + a black
+# line). The panel is the 160-pixel column on the right (names, complexity,
+# live run, game) and the 160-pixel strip along the bottom (the baseline run's
+# mini map, the controls and the color key). See stats.asm for the layout.
 .eqv DISP_BYTES		0x100000	# 512 * 512 pixels * 4 bytes (imageBuffer's size)
-.eqv GRID_PX		416		# grid width and height in pixels
-.eqv CELL_ROW_BYTES	26624		# one row of cells: 13 pixel rows * 2048 bytes
-.eqv CELL_COL_BYTES	52		# one column of cells: 13 pixels * 4 bytes
-.eqv MINI_BASE		0xD0680		# mini map top-left (416, 416): 416*2048 + 416*4
+.eqv GRID_PX		352		# grid width and height in pixels
+.eqv CELL_PX		11		# one cell: 10 painted pixels + a black line
+.eqv GRID_VIS		341		# pixels actually drawn: rows and columns 0..30. Row and
+					# column 31 (the outer wall ring) are never drawn: mazes
+					# are carved on odd cells 1..29, so row and column 30 are
+					# always wall already, and drawing 31 too gave the bottom
+					# and right a double border. Pixels 341..351 are panel.
+.eqv CELL_ROW_BYTES	22528		# one row of cells: 11 pixel rows * 2048 bytes
+.eqv CELL_COL_BYTES	44		# one column of cells: 11 pixels * 4 bytes
+.eqv PANEL_W		160		# right column width = bottom strip height (512 - 352)
+.eqv MINI_X		358		# mini map: 96x96 (3 pixels per cell), bottom of the right column
+.eqv MINI_Y		410
+.eqv MINI_BASE		0xCD598		# its top-left (358, 410): 410*2048 + 358*4
 
 .eqv COL_WALL		0x000C0F17
 .eqv COL_PATH		0x00F5C542
@@ -83,8 +93,10 @@
 
 # ---- stump-the-search game ----------------------------------------------------
 .eqv GAME_WALLS		30		# walls a player may add per round
-.eqv GAME_STEP_PTS	2		# game score: points per step of the path found
-					# (also spelled out in stats.asm's st_cg4 line)
+.eqv GAME_STEP_PTS	2		# a run's work = cells expanded + this per path step
+					# (also spelled out on the panel's rules line)
+.eqv GM_NONE		0x80000000	# gm_last: no run scored yet this round
+.eqv GM_BLOCKED		0x80000001	# gm_last: the last run found no path
 
 # ---- MMIO (Keyboard and Display MMIO Simulator) -----------------------------
 # Base 0xFFFF0000: +0 receiver control, +4 receiver data,

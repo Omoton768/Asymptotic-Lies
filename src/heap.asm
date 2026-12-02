@@ -54,6 +54,7 @@ heap_up:
 	lw	$t5, 0($t4)		# key[p]
 	sltu	$t6, $t1, $t5
 	beqz	$t6, heap_place		# parent <= new key: heap property holds
+	COUNT	(srch_sifts)		# the entry moves up one level
 	sll	$t7, $t2, 3
 	addu	$t7, $t7, $t9		# t7 = &entry[i]
 	sw	$t5, 0($t7)		# move the parent down into the hole
@@ -103,6 +104,7 @@ heap_down:
 heap_cmp:
 	sltu	$t8, $t7, $t2
 	beqz	$t8, heap_settle	# smaller child >= last key: stop here
+	COUNT	(srch_sifts)		# the entry moves down one level
 	sll	$t1, $t4, 3
 	addu	$t1, $t1, $t9		# &entry[i]
 	sw	$t7, 0($t1)		# move the child up into the hole

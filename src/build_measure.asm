@@ -15,5 +15,17 @@
 .macro TRACE_PATH
 .end_macro
 
+# Operation counters: empty here, so they cost the measured search nothing.
+.macro COUNT (%lab)
+.end_macro
+
+.macro TRACE_GRAPH
+.end_macro
+
 .macro SLEEP (%ms)
+.end_macro
+
+# STEP_LOOP(label): only the batched measurement build (build_batch.asm) has a
+# body. Everywhere else a step returns after one expansion.
+.macro STEP_LOOP (%lab)
 .end_macro

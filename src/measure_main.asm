@@ -29,6 +29,11 @@ m_s_exp:	.asciiz " expanded="
 m_s_peak:	.asciiz " peak="
 m_s_steps:	.asciiz " steps="
 m_s_cost:	.asciiz " cost="
+m_s_v:		.asciiz " v="
+m_s_e:		.asciiz " e="
+m_s_pops:	.asciiz " pops="
+m_s_scans:	.asciiz " scans="
+m_s_sifts:	.asciiz " sifts="
 m_s_4way:	.asciiz "4way"
 m_s_rd:		.asciiz "rightdown"
 m_s_running:	.asciiz "running"
@@ -88,6 +93,7 @@ m_go:
 	move	$a0, $s2
 	jal	algo_select
 	jal	run_init
+	TRACE_GRAPH			# trace build: count V and E (empty elsewhere)
 	bnez	$s3, m_report		# base run: stop before the first step
 m_loop:					# the measured loop: identical for every algorithm
 	lw	$t9, srch_stepfn
@@ -128,6 +134,21 @@ m_rep_moves:
 	jal	m_put_kv
 	la	$a0, m_s_cost
 	lw	$a1, path_cost
+	jal	m_put_kv
+	la	$a0, m_s_v		# operation counts: 0 in the measurement build,
+	lw	$a1, graph_v		# whose COUNT and TRACE_GRAPH are empty
+	jal	m_put_kv
+	la	$a0, m_s_e
+	lw	$a1, graph_e
+	jal	m_put_kv
+	la	$a0, m_s_pops
+	lw	$a1, srch_pops
+	jal	m_put_kv
+	la	$a0, m_s_scans
+	lw	$a1, srch_scans
+	jal	m_put_kv
+	la	$a0, m_s_sifts
+	lw	$a1, srch_sifts
 	jal	m_put_kv
 	li	$v0, 11
 	li	$a0, 10

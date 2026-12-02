@@ -26,10 +26,10 @@
 # A round: the selected algorithm first solves the maze as it is (the
 # baseline, played at top speed), which is pinned to the mini map; then the
 # player adds walls (input.asm) and runs the search again to score.
-# The top-left 416x416 of the display is the live grid. The panel (stats.asm)
-# is the column on its right (game numbers, search numbers, color key) and the
-# strip below it (the controls); in the corner they share sits the mini map
-# of the round's baseline run.
+# The top-left 352x352 of the display is the live grid. The panel (stats.asm)
+# is the column on its right (the algorithm and its complexity with a live
+# work bound, the live run, the game, the color key, and a mini map of the
+# round's baseline run) and the strip below the grid (the rules and controls).
 # Keys are listed in input.asm and on screen.
 
 	.include "consts.asm"
@@ -48,6 +48,8 @@ demo_layout:	.word 1		# layout shown: 0-6 the bank (starts on LOOPS, the
 demo_dirty:	.word 0		# 1 = wall added since the last run_init; init before stepping
 demo_gbase:	.word 0		# 1 = a game round's baseline run is playing
 demo_frame_n:	.word 0		# frame counter (stats refresh every 8th frame while running)
+demo_elapsed:	.word 0		# ms this run has spent running (paused time not counted)
+demo_last_ms:	.word 0		# clock (syscall 30) at the start of the last frame
 # the round's baseline run, pinned to the mini map
 demo_pin_valid:	.word 0		# 1 = the mini map shows a pinned run
 demo_pin_algo:	.word 0		# its algorithm id, move set and counters
@@ -78,11 +80,25 @@ main:
 	li	$a0, A_ASTAR		# A* is the most fun to stump
 	jal	algo_select
 	jal	run_init
+	jal	srch_graph
 	jal	rend_panel_fill		# panel background and cell lines (also clears old pixels)
 	jal	st_full
 	jal	demo_new_round		# the program is the game: start a round
 
 demo_frame:
+	li	$v0, 30			# time the run: add this frame's ms while running
+	syscall
+	lw	$t0, demo_last_ms
+	sw	$a0, demo_last_ms
+	lw	$t1, demo_running
+	beqz	$t1, demo_f_keys
+	subu	$t0, $a0, $t0		# ms since the last frame started
+	sltiu	$t1, $t0, 1000		# (a pause of a second or more, e.g. the
+	beqz	$t1, demo_f_keys	# Run speed slider, doesn't count)
+	lw	$t1, demo_elapsed
+	addu	$t1, $t1, $t0
+	sw	$t1, demo_elapsed
+demo_f_keys:
 	jal	in_poll			# v0 = key or -1
 	bltz	$v0, demo_f_run
 	move	$a0, $v0
@@ -342,7 +358,7 @@ demo_fin_base:				# the baseline just finished
 	li	$t1, ST_FOUND
 	bne	$t0, $t1, demo_fin_nopath	# no path even now: nothing to play
 	jal	demo_pin		# baseline on the mini map
-	jal	gm_score		# the baseline is scored like every other run
+	jal	gm_work		# the baseline's work: what every run is scored against
 	move	$a0, $v0
 	jal	gm_begin		# round on: the cursor shows from here
 	jal	demo_restart		# clean grid for the player
@@ -362,7 +378,13 @@ demo_init_if_dirty:
 	lw	$t0, demo_dirty
 	beqz	$t0, demo_id_clean
 	sw	$zero, demo_dirty
-	j	run_init		# tail call
+	sw	$zero, demo_elapsed
+	addiu	$sp, $sp, -4
+	sw	$ra, 0($sp)
+	jal	run_init
+	jal	srch_graph		# the player's walls changed V and E
+	lw	$ra, 0($sp)
+	addiu	$sp, $sp, 4
 demo_id_clean:
 	jr	$ra
 
@@ -426,7 +448,9 @@ demo_restart:
 	sw	$zero, demo_dirty
 	sw	$zero, demo_gbase	# any restart abandons a baseline in progress
 	sw	$zero, gm_nopath	# and clears the "no path to play" note
+	sw	$zero, demo_elapsed
 	jal	run_init
+	jal	srch_graph		# V, E, H, R for the panel's work bound
 	jal	rend_draw_maze
 	jal	in_draw_cursor
 	lw	$ra, 0($sp)

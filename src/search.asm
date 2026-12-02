@@ -145,6 +145,9 @@ srch_r_next:
 	sw	$zero, srch_frmax
 	sw	$zero, path_len
 	sw	$zero, path_cost
+	sw	$zero, srch_pops
+	sw	$zero, srch_scans
+	sw	$zero, srch_sifts
 
 	lw	$t0, srch_moves
 	la	$t1, srch_nbroff
@@ -282,6 +285,7 @@ srch_s_pop:
 	lw	$t9, srch_popfn
 	jalr	$t9			# v0 = cell or -1
 	bltz	$v0, srch_s_nopath	# frontier empty: goal unreachable
+	COUNT	(srch_pops)
 	lw	$t0, srch_frcount
 	addiu	$t0, $t0, -1
 	sw	$t0, srch_frcount
@@ -312,6 +316,7 @@ srch_s_nbr:
 	sll	$t1, $s4, 2
 	lw	$t2, terrain($t1)
 	bltz	$t2, srch_s_next	# wall
+	COUNT	(srch_scans)		# a move between two open cells: at most E
 	lbu	$t3, closed($s4)
 	bnez	$t3, srch_s_next	# already expanded
 	and	$t2, $t2, $s5
@@ -358,6 +363,7 @@ srch_s_next:
 	addiu	$s2, $s2, 4
 	addiu	$s3, $s3, -1
 	bnez	$s3, srch_s_nbr
+	STEP_LOOP (srch_s_pop)		# batched build only: next expansion, no return
 	li	$v0, ST_RUNNING
 	j	srch_s_return
 
@@ -413,6 +419,72 @@ srch_b_done:
 	lw	$s0, 8($sp)
 	lw	$ra, 12($sp)
 	addiu	$sp, $sp, 16
+	jr	$ra
+
+# srch_graph(): count the maze's size for the complexity bound, after
+# run_init (so the border is wall and the move set is chosen). Leaf.
+#   graph_v  open cells
+#   graph_e  moves from an open cell to an open neighbor, using the active
+#            neighbor offsets (4-way: each open pair counts twice, once per
+#            direction; right/down: once). A search scans each of these at
+#            most once, when it expands the cell the move starts from.
+#   graph_h  floor(log2(E + 1)): a heap never holds more than E + 1 entries
+#            (the start plus one push per scanned move), so no push or pop
+#            moves an entry more than this many levels.
+#   graph_r  cells in the rectangle from start to goal (0 if the goal isn't
+#            right of and below the start): the DP sweep visits exactly these.
+srch_graph:
+	li	$t0, 0			# V
+	li	$t1, 0			# E
+	li	$t2, 0			# cell
+	lw	$t7, srch_nbrcnt
+srch_g_cell:
+	sll	$t3, $t2, 2
+	lw	$t4, terrain($t3)
+	bltz	$t4, srch_g_next	# wall
+	addiu	$t0, $t0, 1
+	la	$t5, srch_nbroff
+	move	$t6, $t7
+srch_g_nbr:
+	lw	$t8, 0($t5)
+	addu	$t8, $t8, $t2		# neighbor (border is wall, so on the grid)
+	sll	$t8, $t8, 2
+	lw	$t9, terrain($t8)
+	bltz	$t9, srch_g_nn
+	addiu	$t1, $t1, 1
+srch_g_nn:
+	addiu	$t5, $t5, 4
+	addiu	$t6, $t6, -1
+	bnez	$t6, srch_g_nbr
+srch_g_next:
+	addiu	$t2, $t2, 1
+	slti	$t3, $t2, NCELLS
+	bnez	$t3, srch_g_cell
+	sw	$t0, graph_v
+	sw	$t1, graph_e
+	addiu	$t3, $t1, 1		# H = floor(log2(E + 1))
+	li	$t4, -1
+srch_g_log:
+	addiu	$t4, $t4, 1
+	srl	$t3, $t3, 1
+	bnez	$t3, srch_g_log
+	sw	$t4, graph_h
+	lw	$t0, maze_start		# R = (goal row - start row + 1) *
+	lw	$t1, maze_goal		#     (goal col - start col + 1)
+	sra	$t2, $t0, 5
+	sra	$t3, $t1, 5
+	subu	$t2, $t3, $t2
+	andi	$t3, $t0, 31
+	andi	$t4, $t1, 31
+	subu	$t3, $t4, $t3
+	li	$t5, 0
+	bltz	$t2, srch_g_r
+	bltz	$t3, srch_g_r
+	addiu	$t2, $t2, 1
+	addiu	$t3, $t3, 1
+	mul	$t5, $t2, $t3
+srch_g_r:
+	sw	$t5, graph_r
 	jr	$ra
 
 # srch_print_path(): print "p <cell>" per path cell, start to goal (trace build).

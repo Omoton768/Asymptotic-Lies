@@ -61,7 +61,9 @@ dp_step:
 	sw	$s0, 0($sp)
 	lw	$v0, srch_status
 	bnez	$v0, dp_return
+dp_cell:
 	lw	$s0, dp_cur
+	COUNT	(srch_pops)		# one cell of the rectangle swept
 	sll	$t0, $s0, 2
 	lw	$t1, terrain($t0)
 	bltz	$t1, dp_advance		# wall: stays INF
@@ -105,6 +107,7 @@ dp_right:
 	addiu	$s0, $s0, 1
 dp_store:
 	sw	$s0, dp_cur
+	STEP_LOOP (dp_cell)		# batched build only: next cell, no return
 	li	$v0, ST_RUNNING
 	j	dp_return
 dp_finish:

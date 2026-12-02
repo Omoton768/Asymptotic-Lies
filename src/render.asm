@@ -9,13 +9,13 @@
 #
 # Display: 512x512 pixels, 1x1 units, one word (0x00RRGGBB) per pixel, row-major
 # from imageBuffer = 0x10010000. One pixel row is 512*4 = 2048 bytes.
-# A grid cell is a 13x13 pixel block: we paint the top-left 12x12 and leave a
+# A grid cell is an 11x11 pixel block: we paint the top-left 10x10 and leave a
 # 1-pixel black line on its right and bottom, so the 32x32 grid fills the
-# top-left 416x416. The rest is the panel (stats.asm): a 96-pixel column on the
-# right and a 96-pixel strip along the bottom. The 96x96 corner they share holds
-# a mini map of the pinned run (compare view, key v), 3x3 pixels per cell.
+# top-left 352x352. The rest is the panel (stats.asm): a 160-pixel column on
+# the right and a 160-pixel strip along the bottom. A 96x96 mini map of the
+# round's baseline run sits at (358, 410), 3x3 pixels per cell.
 #
-#   top-left pixel of cell i = imageBuffer + row*13*2048 + col*13*4
+#   top-left pixel of cell i = imageBuffer + row*11*2048 + col*11*4
 #                            = imageBuffer + row*CELL_ROW_BYTES + col*CELL_COL_BYTES
 #   with row = i >> 5, col = i & 31
 #
@@ -69,10 +69,10 @@ rend_cell_addr:
 	jr	$ra
 
 # draw_cell: rend_draw_cell(a0 = cell index 0-1023, a1 = color 0x00RRGGBB).
-# Leaf. Clobbers $t0-$t2 only. Exactly 144 stores (12x12), no loads.
+# Leaf. Clobbers $t0-$t2 only. Exactly 100 stores (10x10), no loads.
 rend_draw_cell:
 	REND_TOPLEFT
-	li	$t2, 12			# 12 pixel rows
+	li	$t2, 10			# 10 pixel rows
 rend_dc_row:
 	sw	$a1, 0($t0)
 	sw	$a1, 4($t0)
@@ -84,16 +84,14 @@ rend_dc_row:
 	sw	$a1, 28($t0)
 	sw	$a1, 32($t0)
 	sw	$a1, 36($t0)
-	sw	$a1, 40($t0)
-	sw	$a1, 44($t0)
 	addiu	$t0, $t0, 2048		# next pixel row
 	addiu	$t2, $t2, -1
 	bnez	$t2, rend_dc_row
 	jr	$ra
 
 # rend_draw_frame(a0 = cell, a1 = color): a 2-pixel ring just inside the
-# cell's 12x12 (the cursor). The cell no longer shows its plain color, so its
-# rend_shown entry is cleared. Leaf. Clobbers $t0-$t2. 80 stores.
+# cell's 10x10 (the cursor). The cell no longer shows its plain color, so its
+# rend_shown entry is cleared. Leaf. Clobbers $t0-$t2. 64 stores.
 # rend_draw_ring(a0 = cell, a1 = color): the same ring without touching
 # rend_shown (rend_cell_unring uses it to paint the cursor back out).
 rend_draw_frame:
@@ -103,30 +101,30 @@ rend_draw_frame:
 	sw	$zero, 0($t0)		# forget it, so the next rend_cell redraws it
 rend_draw_ring:
 	REND_TOPLEFT
-	li	$t2, 12
-rend_fr_tb:				# pixel rows 0, 1, 10 and 11, all 12 pixels
+	li	$t2, 10
+rend_fr_tb:				# pixel rows 0, 1, 8 and 9, all 10 pixels
 	sw	$a1, 0($t0)
 	sw	$a1, 2048($t0)
-	sw	$a1, 20480($t0)
-	sw	$a1, 22528($t0)
+	sw	$a1, 16384($t0)
+	sw	$a1, 18432($t0)
 	addiu	$t0, $t0, 4
 	addiu	$t2, $t2, -1
 	bnez	$t2, rend_fr_tb
-	addiu	$t0, $t0, -48		# back to the top-left pixel
+	addiu	$t0, $t0, -40		# back to the top-left pixel
 	addiu	$t0, $t0, 4096		# start at pixel row 2
-	li	$t2, 8
-rend_fr_side:				# pixel columns 0, 1, 10 and 11, rows 2..9
+	li	$t2, 6
+rend_fr_side:				# pixel columns 0, 1, 8 and 9, rows 2..7
 	sw	$a1, 0($t0)
 	sw	$a1, 4($t0)
-	sw	$a1, 40($t0)
-	sw	$a1, 44($t0)
+	sw	$a1, 32($t0)
+	sw	$a1, 36($t0)
 	addiu	$t0, $t0, 2048
 	addiu	$t2, $t2, -1
 	bnez	$t2, rend_fr_side
 	jr	$ra
 
 # rend_draw_cell_mini(a0 = cell, a1 = color): the cell in the pinned mini map,
-# a 3x3 block at x = 416 + col*3, y = 416 + row*3. Leaf. Clobbers $t0-$t1.
+# a 3x3 block at x = MINI_X + col*3, y = MINI_Y + row*3. Leaf. Clobbers $t0-$t1.
 #   address = imageBuffer + MINI_BASE + row*3*2048 + col*3*4
 rend_draw_cell_mini:
 	srl	$t0, $a0, 5		# row
@@ -156,22 +154,28 @@ rend_draw_cell_mini:
 # rend_cell(a0 = cell): pick the cell's color from the state arrays, draw it.
 # rend_cell_right(a0 = cell): the same, drawn in the pinned mini map.
 # rend_cell_unring(a0 = cell): the same for the cell the cursor just left:
-# paints only where the cursor ring was.
+# paints only where the cursor ring was (64 stores, not 100).
 # Leaf (ends by jumping into the draw routine held in $t9, or returning if the
 # cell already shows that color). Clobbers $t0-$t5, $t8, $t9 and $a1.
 # Priority: start, goal, wall, path, expanded, frontier, unvisited.
+# Cells in row 31 or column 31 (the outer wall ring) are never drawn.
 rend_cell:
 	la	$t9, rend_draw_cell
 	la	$t8, rend_shown
 	j	rend_c_start
 rend_cell_unring:			# the cursor left this cell: only its ring
-	la	$t9, rend_draw_ring	# needs repainting (80 stores, not 144),
+	la	$t9, rend_draw_ring	# needs repainting (64 stores, not 100),
 	la	$t8, rend_shown		# since the inside never changed under it
 	j	rend_c_start
 rend_cell_right:
 	la	$t9, rend_draw_cell_mini
 	la	$t8, rend_shown_r
 rend_c_start:
+	srl	$t0, $a0, 5		# row 31 or column 31: the outer ring, never
+	li	$t1, 31			# drawn (see GRID_VIS in consts.asm)
+	beq	$t0, $t1, rend_c_same
+	andi	$t0, $a0, 31
+	beq	$t0, $t1, rend_c_same
 	lw	$t0, maze_start
 	bne	$a0, $t0, rend_c_goal
 	li	$a1, COL_START
@@ -323,31 +327,31 @@ rend_panel_fill:
 	sw	$ra, 4($sp)
 	sw	$s0, 0($sp)
 	li	$t9, COL_PANEL
-	li	$a0, GRID_PX		# right column: x 416..511, y 0..511
-	li	$a1, 0
-	li	$a2, 96
+	li	$a0, GRID_VIS		# right: x 341..511, y 0..511 (the panel
+	li	$a1, 0			# column starts at 352; 341..351 is where the
+	li	$a2, 171		# undrawn column 31 would be)
 	li	$a3, 512
 	jal	rend_fill_rect
-	li	$a0, 0			# bottom strip: x 0..415, y 416..511
-	li	$a1, GRID_PX
-	li	$a2, GRID_PX
-	li	$a3, 96
+	li	$a0, 0			# bottom: x 0..340, y 341..511
+	li	$a1, GRID_VIS
+	li	$a2, GRID_VIS
+	li	$a3, 171
 	jal	rend_fill_rect
-	li	$s0, 12			# lines at 12, 25, ..., 415
+	li	$s0, 10			# lines at 10, 21, ..., 340
 rend_pf_line:
 	li	$t9, 0
 	li	$a0, 0			# horizontal: y = s0
 	move	$a1, $s0
-	li	$a2, GRID_PX
+	li	$a2, GRID_VIS
 	li	$a3, 1
 	jal	rend_fill_rect
 	move	$a0, $s0		# vertical: x = s0
 	li	$a1, 0
 	li	$a2, 1
-	li	$a3, GRID_PX
+	li	$a3, GRID_VIS
 	jal	rend_fill_rect
-	addiu	$s0, $s0, 13
-	slti	$t0, $s0, GRID_PX
+	addiu	$s0, $s0, CELL_PX
+	slti	$t0, $s0, GRID_VIS
 	bnez	$t0, rend_pf_line
 	lw	$s0, 0($sp)
 	lw	$ra, 4($sp)
