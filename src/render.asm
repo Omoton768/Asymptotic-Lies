@@ -158,6 +158,7 @@ rend_draw_cell_mini:
 # Leaf (ends by jumping into the draw routine held in $t9, or returning if the
 # cell already shows that color). Clobbers $t0-$t5, $t8, $t9 and $a1.
 # Priority: start, goal, wall, path, expanded, frontier, unvisited.
+# Cells in row 31 or column 31 (the outer wall ring) are never drawn.
 rend_cell:
 	la	$t9, rend_draw_cell
 	la	$t8, rend_shown
@@ -170,6 +171,11 @@ rend_cell_right:
 	la	$t9, rend_draw_cell_mini
 	la	$t8, rend_shown_r
 rend_c_start:
+	srl	$t0, $a0, 5		# row 31 or column 31: the outer ring, never
+	li	$t1, 31			# drawn (see GRID_VIS in consts.asm)
+	beq	$t0, $t1, rend_c_same
+	andi	$t0, $a0, 31
+	beq	$t0, $t1, rend_c_same
 	lw	$t0, maze_start
 	bne	$a0, $t0, rend_c_goal
 	li	$a1, COL_START
@@ -321,31 +327,31 @@ rend_panel_fill:
 	sw	$ra, 4($sp)
 	sw	$s0, 0($sp)
 	li	$t9, COL_PANEL
-	li	$a0, GRID_PX		# right column: x 352..511, y 0..511
-	li	$a1, 0
-	li	$a2, PANEL_W
+	li	$a0, GRID_VIS		# right: x 341..511, y 0..511 (the panel
+	li	$a1, 0			# column starts at 352; 341..351 is where the
+	li	$a2, 171		# undrawn column 31 would be)
 	li	$a3, 512
 	jal	rend_fill_rect
-	li	$a0, 0			# bottom strip: x 0..351, y 352..511
-	li	$a1, GRID_PX
-	li	$a2, GRID_PX
-	li	$a3, PANEL_W
+	li	$a0, 0			# bottom: x 0..340, y 341..511
+	li	$a1, GRID_VIS
+	li	$a2, GRID_VIS
+	li	$a3, 171
 	jal	rend_fill_rect
-	li	$s0, 10			# lines at 10, 21, ..., 351
+	li	$s0, 10			# lines at 10, 21, ..., 340
 rend_pf_line:
 	li	$t9, 0
 	li	$a0, 0			# horizontal: y = s0
 	move	$a1, $s0
-	li	$a2, GRID_PX
+	li	$a2, GRID_VIS
 	li	$a3, 1
 	jal	rend_fill_rect
 	move	$a0, $s0		# vertical: x = s0
 	li	$a1, 0
 	li	$a2, 1
-	li	$a3, GRID_PX
+	li	$a3, GRID_VIS
 	jal	rend_fill_rect
 	addiu	$s0, $s0, CELL_PX
-	slti	$t0, $s0, GRID_PX
+	slti	$t0, $s0, GRID_VIS
 	bnez	$t0, rend_pf_line
 	lw	$s0, 0($sp)
 	lw	$ra, 4($sp)

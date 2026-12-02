@@ -53,6 +53,11 @@
 .eqv DISP_BYTES		0x100000	# 512 * 512 pixels * 4 bytes (imageBuffer's size)
 .eqv GRID_PX		352		# grid width and height in pixels
 .eqv CELL_PX		11		# one cell: 10 painted pixels + a black line
+.eqv GRID_VIS		341		# pixels actually drawn: rows and columns 0..30. Row and
+					# column 31 (the outer wall ring) are never drawn: mazes
+					# are carved on odd cells 1..29, so row and column 30 are
+					# always wall already, and drawing 31 too gave the bottom
+					# and right a double border. Pixels 341..351 are panel.
 .eqv CELL_ROW_BYTES	22528		# one row of cells: 11 pixel rows * 2048 bytes
 .eqv CELL_COL_BYTES	44		# one column of cells: 11 pixels * 4 bytes
 .eqv PANEL_W		160		# right column width = bottom strip height (512 - 352)
