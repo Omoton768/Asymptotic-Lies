@@ -363,6 +363,7 @@ srch_s_next:
 	addiu	$s2, $s2, 4
 	addiu	$s3, $s3, -1
 	bnez	$s3, srch_s_nbr
+	STEP_LOOP (srch_s_pop)		# batched build only: next expansion, no return
 	li	$v0, ST_RUNNING
 	j	srch_s_return
 
