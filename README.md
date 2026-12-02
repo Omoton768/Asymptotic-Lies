@@ -58,6 +58,14 @@ python3 harness/test_game.py    # plays the game in MARS and checks every score,
 `python3 harness/compare.py --measure --cache` writes instructions, cells expanded and cache misses
 to `results/instructions.csv`. What they show is in [results/README.md](results/README.md).
 
+## Docs
+
+- [docs/DESIGN.md](docs/DESIGN.md): how the code is put together (modules, a search step, a round, memory
+  layout, testing, the cache builds)
+- [results/README.md](results/README.md): what we measured and what it shows
+- [src/variants.md](src/variants.md): which build is which optimization
+- `bash scripts/test_all.sh` runs every test (GitHub Actions runs it on every push)
+
 ## Credits
 
 Dane Miller and Dylan Didier, COMP 3350, Auburn University, Fall 2026. Search semantics, colors and
