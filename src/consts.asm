@@ -71,23 +71,15 @@
 .eqv ACT_NONE		0
 .eqv ACT_RUN		1		# run / pause
 .eqv ACT_STEP		2		# one step
-.eqv ACT_RESET		3		# restart the search, keep the maze
-.eqv ACT_ALGO		4		# v1 = algorithm id
+.eqv ACT_RESET		3		# restart the search, keep the maze and walls
+.eqv ACT_ALGO		4		# v1 = algorithm id: new round with it
 .eqv ACT_FASTER		5
 .eqv ACT_SLOWER		6
-.eqv ACT_MOVES		7		# toggle 4-way / right+down
-.eqv ACT_MAZE		8		# the maze was edited
-.eqv ACT_CLEAR		9		# remove inner walls and weights
-.eqv ACT_SCATTER	10		# random terrain weights
-.eqv ACT_RANDMAZE	11		# random perfect maze
-.eqv ACT_LOAD		12		# load the next maze file
-.eqv ACT_SAVE		13		# save to src/mazes/custom.bin
-.eqv ACT_RESULT		14		# append this run to results.csv
-.eqv ACT_QUIT		15
-.eqv ACT_EDIT		16		# edit mode switched on or off
-.eqv ACT_PAINT		17		# a wall or cost under the cursor changed
-.eqv ACT_PIN		18		# copy the current run to the mini map
-.eqv ACT_GAME		19		# start or end a stump-the-search round
+.eqv ACT_WALL		7		# the player added or took back a wall
+.eqv ACT_NEXTMAZE	8		# new round on the next built-in layout
+.eqv ACT_RANDMAZE	9		# new round on a random maze
+.eqv ACT_CLEARWALLS	10		# new round on the same maze (player's walls gone)
+.eqv ACT_QUIT		11
 
 # ---- stump-the-search game ----------------------------------------------------
 .eqv GAME_WALLS		30		# walls a player may add per round

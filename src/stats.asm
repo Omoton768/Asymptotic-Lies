@@ -1,8 +1,8 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
 # AI use: [fill in before submitting]
 #
-# stats.asm: live stats, the color key and the controls, drawn as pixel text
-# on the Bitmap Display's panel. Demo build only.
+# stats.asm: the game's numbers, the search's numbers, the color key and the
+# controls, drawn as pixel text on the Bitmap Display's panel. Demo build only.
 # Module rules: prefix every label with st_ (all included files share one
 # label namespace). Private data only; anything the search touches goes in
 # data.asm. If this file has a .data section, it must END in .text, or the code
@@ -16,13 +16,12 @@
 # Panel layout (render.asm draws the grid, the panel background and the mini
 # map). Text is 5x7 glyphs, 6 pixels per character:
 #   right column, x 418..507 (15 characters), rows at y = 3 + 9k:
-#     rows  0-5   ALGO, MAZE, MODE, STATUS, MOVES, BRUSH (text values at x 460)
-#     rows  7-12  EXPANDED, FRONTIER, PEAK, STEPS, COST, SPEED (numbers at x 484)
-#     rows 14-17  HIGH SCORE; then SCORE, BASELINE, WALLS LEFT during a round
-#     rows 19-26  the color key
-#     rows 41-44  the pinned run's caption, just above its mini map
-#   bottom strip, x 4..411 (68 characters), rows at y = 421 + 9k:
-#     the keys for the current mode: explore, edit or a game round
+#     rows  0-3   ALGO, MAZE, ROUND, STATUS (text values at x 460)
+#     rows  5-8   SCORE, BASELINE, WALLS LEFT, HIGH SCORE (numbers at x 484)
+#     rows 10-15  EXPANDED, FRONTIER, PEAK, STEPS, COST, SPEED
+#     rows 17-24  the color key
+#     rows 41-44  the baseline run's caption, just above its mini map
+#   bottom strip, x 4..411 (68 characters), rows at y = 421 + 9k: the controls
 #
 # Each field remembers the value it last drew (st_last); st_draw only redraws
 # fields that changed, since every pixel store makes the display repaint.
@@ -40,21 +39,19 @@ st_last:	.word -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -
 st_num:		.space 12		# number-to-text scratch
 st_l_algo:	.asciiz "ALGO"
 st_l_maze:	.asciiz "MAZE"
-st_l_mode:	.asciiz "MODE"
+st_l_round:	.asciiz "ROUND"
 st_l_status:	.asciiz "STATUS"
-st_l_moves:	.asciiz "MOVES"
-st_l_brush:	.asciiz "BRUSH"
+st_l_score:	.asciiz "SCORE"
+st_l_base:	.asciiz "BASELINE"
+st_l_left:	.asciiz "WALLS LEFT"
+st_l_high:	.asciiz "HIGH SCORE"
 st_l_exp:	.asciiz "EXPANDED"
 st_l_front:	.asciiz "FRONTIER"
 st_l_peak:	.asciiz "PEAK"
 st_l_steps:	.asciiz "STEPS"
 st_l_cost:	.asciiz "COST"
 st_l_speed:	.asciiz "SPEED"
-st_l_high:	.asciiz "HIGH SCORE"
-st_l_score:	.asciiz "SCORE"
-st_l_base:	.asciiz "BASELINE"
-st_l_left:	.asciiz "WALLS LEFT"
-st_l_pin:	.asciiz "PINNED RUN (V)"
+st_l_pin:	.asciiz "BASELINE RUN"
 st_lg0:		.asciiz "START"
 st_lg1:		.asciiz "GOAL"
 st_lg2:		.asciiz "WALL"
@@ -63,120 +60,97 @@ st_lg4:		.asciiz "FRONTIER"
 st_lg5:		.asciiz "EXPANDED"
 st_lg6:		.asciiz "PATH"
 st_lg7:		.asciiz "COSTLY CELL"
-st_md0:		.asciiz "EXPLORE"
-st_md1:		.asciiz "EDIT"
-st_md2:		.asciiz "GAME"
-st_md3:		.asciiz "BASELINE"
+st_r0:		.asciiz "PLAYING"
+st_r1:		.asciiz "BASELINE"
+st_r2:		.asciiz "NO PATH"
+st_r3:		.asciiz "-"
 st_s0:		.asciiz "READY"
 st_s1:		.asciiz "RUNNING"
 st_s2:		.asciiz "PAUSED"
 st_s3:		.asciiz "FOUND"
 st_s4:		.asciiz "NO PATH"
-st_m0:		.asciiz "4-WAY"
-st_m1:		.asciiz "RT+DOWN"
-st_br_none:	.asciiz "-"
-st_br_off:	.asciiz "OFF"
-st_br_wall:	.asciiz "WALL"
-st_br_cost:	.asciiz "COST 0"		# the digit is patched in
-st_hint:	.asciiz "PRESS H TO PLAY"
-st_none:	.asciiz "NONE"
-st_dash:	.asciiz "       -"
-st_blocked:	.asciiz "BLOCKED"
-st_mod:		.asciiz "*"
-st_nomod:	.asciiz " "
+st_none:	.asciiz "-"
+st_dash:	.asciiz "   -"
+st_blank4:	.asciiz "    "
+st_blocked:	.asciiz "BLOCKED "	# 8 characters: covers a "-" at x 502
 st_blank8:	.asciiz "        "
 st_blank15:	.asciiz "               "
 # controls strip lines, padded to 68 characters so each one covers the last
-st_cx0:	.asciiz "SPACE RUN/PAUSE   N STEP   R RESET   +/- SPEED   Q QUIT             "
-st_cx1:	.asciiz "1-7 ALGORITHM   L NEXT MAZE   T MOVES   V PIN RUN TO COMPARE        "
-st_cx2:	.asciiz "M RANDOM MAZE   G RANDOM COSTS   C CLEAR   SHIFT+S SAVE             "
-st_cx3:	.asciiz "SHIFT+W ADD THIS RUN TO RESULTS.CSV                                 "
-st_cx4:	.asciiz "                                                                    "
-st_cx5:	.asciiz "E EDIT THE MAZE                                                     "
-st_cx6:	.asciiz "H PLAY STUMP THE SEARCH                                             "
-st_ce0:	.asciiz "EDITING THE MAZE   E DONE                                           "
-st_ce1:	.asciiz "WASD MOVE THE CURSOR   X WALL ON/OFF   0-9 SET THE COST             "
-st_ce2:	.asciiz "B PUT THE START HERE   G PUT THE GOAL HERE                          "
-st_ce3:	.asciiz "P PAINT WALLS AS YOU MOVE   O PAINT OPEN CELLS                      "
-st_ce4:	.asciiz "(PRESS P OR O AGAIN TO STOP PAINTING)                               "
-st_ce5:	.asciiz "                                                                    "
-st_ce6:	.asciiz "SPACE RUN/PAUSE   R RESET   1-7 ALGORITHM   SHIFT+S SAVE            "
-st_cg0:	.asciiz "STUMP THE SEARCH: ADD WALLS SO THE SEARCH WORKS HARDER              "
-st_cg1:	.asciiz "SCORE = EXPANDED + 2 PER STEP.  BLOCKING THE GOAL SCORES NOTHING.   "
-st_cg2:	.asciiz "                                                                    "
-st_cg3:	.asciiz "WASD MOVE   X ADD/REMOVE A WALL   SPACE RUN + SCORE   N STEP        "
-st_cg4:	.asciiz "R RESET   +/- SPEED   L NEW ROUND ON THE NEXT MAZE                  "
-st_cg5:	.asciiz "H END THE ROUND   Q QUIT                                            "
-st_cg6:	.asciiz "                                                                    "
+st_cp0:	.asciiz "STUMP THE SEARCH: ADD WALLS SO THE SEARCH WORKS HARDER              "
+st_cp1:	.asciiz "SCORE = EXPANDED + 2 PER STEP.  BLOCKING THE GOAL SCORES NOTHING.   "
+st_cp2:	.asciiz "                                                                    "
+st_cp3:	.asciiz "WASD MOVE   X ADD/REMOVE A WALL   SPACE RUN + SCORE   N STEP        "
+st_cp4:	.asciiz "R RESET THE RUN   C CLEAR MY WALLS   +/- SPEED   Q QUIT             "
+st_cp5:	.asciiz "NEW ROUND:   1-7 ALGORITHM   L NEXT MAZE   M RANDOM MAZE            "
+st_cp6:	.asciiz "1 BFS  2 DFS  3 DIJKSTRA  4 A*  5 GREEDY  6 0-1 BFS  7 DP SWEEP     "
+st_cn0:	.asciiz "NO PATH: THIS ALGORITHM FINDS NO ROUTE THROUGH THIS MAZE            "
+st_cn1:	.asciiz "PICK ANOTHER ALGORITHM (1-7) OR MAZE (L, M) TO START A ROUND        "
+st_cn2:	.asciiz "                                                                    "
+st_cn3:	.asciiz "WASD MOVE   X ADD/REMOVE A WALL   SPACE RUN + SCORE   N STEP        "
+st_cn4:	.asciiz "R RESET THE RUN   C CLEAR MY WALLS   +/- SPEED   Q QUIT             "
+st_cn5:	.asciiz "NEW ROUND:   1-7 ALGORITHM   L NEXT MAZE   M RANDOM MAZE            "
+st_cn6:	.asciiz "1 BFS  2 DFS  3 DIJKSTRA  4 A*  5 GREEDY  6 0-1 BFS  7 DP SWEEP     "
 	.align 2
 st_status_tab:	.word st_s0, st_s1, st_s2, st_s3, st_s4
 st_status_col:	.word COL_TEXT, COL_ACCENT, COL_TEXT, COL_GOOD, COL_GOAL
-st_mode_tab:	.word st_md0, st_md1, st_md2, st_md3
-st_mode_col:	.word COL_TEXT, COL_ACCENT, COL_GOOD, COL_ACCENT
-st_ctl_tab:	.word st_cx, st_ce, st_cg	# explore, edit, game round
-# controls strip: (string, color) per row, 0-terminated; all three are 7 rows
-st_cx:
-	.word st_cx0, COL_TEXT
-	.word st_cx1, COL_TEXT
-	.word st_cx2, COL_TEXT
-	.word st_cx3, COL_TEXT
-	.word st_cx4, COL_TEXT
-	.word st_cx5, COL_ACCENT
-	.word st_cx6, COL_ACCENT
+st_round_tab:	.word st_r0, st_r1, st_r2, st_r3
+st_round_col:	.word COL_GOOD, COL_ACCENT, COL_GOAL, COL_DIM
+st_ctl_tab:	.word st_cp, st_cn	# playing, no path to play
+# controls strip: (string, color) per row, 0-terminated; both are 7 rows
+st_cp:
+	.word st_cp0, COL_ACCENT
+	.word st_cp1, COL_TEXT
+	.word st_cp2, COL_TEXT
+	.word st_cp3, COL_TEXT
+	.word st_cp4, COL_TEXT
+	.word st_cp5, COL_TEXT
+	.word st_cp6, COL_DIM
 	.word 0
-st_ce:
-	.word st_ce0, COL_ACCENT
-	.word st_ce1, COL_TEXT
-	.word st_ce2, COL_TEXT
-	.word st_ce3, COL_TEXT
-	.word st_ce4, COL_DIM
-	.word st_ce5, COL_TEXT
-	.word st_ce6, COL_TEXT
-	.word 0
-st_cg:
-	.word st_cg0, COL_ACCENT
-	.word st_cg1, COL_TEXT
-	.word st_cg2, COL_TEXT
-	.word st_cg3, COL_TEXT
-	.word st_cg4, COL_TEXT
-	.word st_cg5, COL_TEXT
-	.word st_cg6, COL_TEXT
+st_cn:
+	.word st_cn0, COL_GOAL
+	.word st_cn1, COL_TEXT
+	.word st_cn2, COL_TEXT
+	.word st_cn3, COL_TEXT
+	.word st_cn4, COL_TEXT
+	.word st_cn5, COL_TEXT
+	.word st_cn6, COL_DIM
 	.word 0
 # static labels: (string, x, y, color), 0-terminated
 st_static:
 	.word st_l_algo, ST_X, 3, COL_DIM
 	.word st_l_maze, ST_X, 12, COL_DIM
-	.word st_l_mode, ST_X, 21, COL_DIM
+	.word st_l_round, ST_X, 21, COL_DIM
 	.word st_l_status, ST_X, 30, COL_DIM
-	.word st_l_moves, ST_X, 39, COL_DIM
-	.word st_l_brush, ST_X, 48, COL_DIM
-	.word st_l_exp, ST_X, 66, COL_DIM
-	.word st_l_front, ST_X, 75, COL_DIM
-	.word st_l_peak, ST_X, 84, COL_DIM
-	.word st_l_steps, ST_X, 93, COL_DIM
-	.word st_l_cost, ST_X, 102, COL_DIM
-	.word st_l_speed, ST_X, 111, COL_DIM
-	.word st_l_high, ST_X, 129, COL_DIM
-	.word st_lg0, 428, 174, COL_DIM
-	.word st_lg1, 428, 183, COL_DIM
-	.word st_lg2, 428, 192, COL_DIM
-	.word st_lg3, 428, 201, COL_DIM
-	.word st_lg4, 428, 210, COL_DIM
-	.word st_lg5, 428, 219, COL_DIM
-	.word st_lg6, 428, 228, COL_DIM
-	.word st_lg7, 428, 237, COL_DIM
+	.word st_l_score, ST_X, 48, COL_DIM
+	.word st_l_base, ST_X, 57, COL_DIM
+	.word st_l_left, ST_X, 66, COL_DIM
+	.word st_l_high, ST_X, 75, COL_DIM
+	.word st_l_exp, ST_X, 93, COL_DIM
+	.word st_l_front, ST_X, 102, COL_DIM
+	.word st_l_peak, ST_X, 111, COL_DIM
+	.word st_l_steps, ST_X, 120, COL_DIM
+	.word st_l_cost, ST_X, 129, COL_DIM
+	.word st_l_speed, ST_X, 138, COL_DIM
+	.word st_lg0, 428, 156, COL_DIM
+	.word st_lg1, 428, 165, COL_DIM
+	.word st_lg2, 428, 174, COL_DIM
+	.word st_lg3, 428, 183, COL_DIM
+	.word st_lg4, 428, 192, COL_DIM
+	.word st_lg5, 428, 201, COL_DIM
+	.word st_lg6, 428, 210, COL_DIM
+	.word st_lg7, 428, 219, COL_DIM
 	.word st_l_pin, ST_X, 372, COL_DIM
 	.word 0
 # color key swatches: (x, y, color), 0-terminated
 st_swatches:
-	.word ST_X, 174, COL_START
-	.word ST_X, 183, COL_GOAL
-	.word ST_X, 192, COL_WALL
-	.word ST_X, 201, COL_MYWALL
-	.word ST_X, 210, 0x002ECCA4
-	.word ST_X, 219, 0x005665B0
-	.word ST_X, 228, COL_PATH
-	.word ST_X, 237, 0x00795F49
+	.word ST_X, 156, COL_START
+	.word ST_X, 165, COL_GOAL
+	.word ST_X, 174, COL_WALL
+	.word ST_X, 183, COL_MYWALL
+	.word ST_X, 192, 0x002ECCA4
+	.word ST_X, 201, 0x005665B0
+	.word ST_X, 210, COL_PATH
+	.word ST_X, 219, 0x00795F49
 	.word 0
 # 5x7 font for ASCII 32..90 (space .. Z), 8 bytes per glyph: rows top to
 # bottom, bit 4 = leftmost pixel, 8th byte unused. Lowercase is drawn as
@@ -457,37 +431,24 @@ st_draw:
 	li	$a3, COL_ACCENT
 	jal	st_value
 st_d1:
-	lw	$s1, demo_layout	# 1: layout name ("MAZE*" once edited)
-	lw	$t1, demo_modified
-	sll	$t1, $t1, 8
-	or	$s1, $s1, $t1
+	lw	$s1, demo_layout	# 1: layout name
 	lw	$t0, 4($s0)
 	beq	$s1, $t0, st_d2
 	sw	$s1, 4($s0)
-	andi	$t0, $s1, 255
-	sll	$t0, $t0, 2
+	sll	$t0, $s1, 2
 	lw	$a2, demo_layout_names($t0)
 	li	$a1, 12
 	li	$a3, COL_ACCENT
 	jal	st_value
-	la	$a2, st_nomod
-	srl	$t0, $s1, 8
-	beqz	$t0, st_d1m
-	la	$a2, st_mod
-st_d1m:
-	li	$a0, 442		# right after the MAZE label
-	li	$a1, 12
-	li	$a3, COL_ACCENT
-	jal	st_text
 st_d2:
-	jal	st_mode_code		# 2: mode
+	jal	st_round_code		# 2: round state
 	move	$s1, $v0
 	lw	$t0, 8($s0)
 	beq	$s1, $t0, st_d3
 	sw	$s1, 8($s0)
 	sll	$t0, $s1, 2
-	lw	$a2, st_mode_tab($t0)
-	lw	$a3, st_mode_col($t0)
+	lw	$a2, st_round_tab($t0)
+	lw	$a3, st_round_col($t0)
 	li	$a1, 21
 	jal	st_value
 st_d3:
@@ -502,127 +463,68 @@ st_d3:
 	li	$a1, 30
 	jal	st_value
 st_d4:
-	lw	$s1, srch_moves		# 4: move set (DP is always right+down)
-	lw	$t0, srch_algo
-	li	$t1, A_DP
-	bne	$t0, $t1, st_d4c
-	li	$s1, 1
-st_d4c:
-	lw	$t0, 16($s0)
-	beq	$s1, $t0, st_d5
-	sw	$s1, 16($s0)
-	la	$a2, st_m0
-	beqz	$s1, st_d4t
-	la	$a2, st_m1
-st_d4t:
-	li	$a1, 39
-	li	$a3, COL_TEXT
-	jal	st_value
-st_d5:
-	li	$s1, 100		# 5: paint brush, editing only (100 = not editing)
+	li	$a2, -1			# 4: score (-1 none yet, -2 blocked)
 	lw	$t0, gm_on
-	bnez	$t0, st_d5c
-	lw	$t0, in_edit
-	beqz	$t0, st_d5c
-	lw	$s1, in_brush		# -2 off, -1 walls, 0..9 a cost
-st_d5c:
-	lw	$t0, 20($s0)
-	beq	$s1, $t0, st_d6
-	sw	$s1, 20($s0)
-	la	$a2, st_br_none
-	li	$t0, 100
-	beq	$s1, $t0, st_d5t
-	la	$a2, st_br_off
-	li	$t0, -2
-	beq	$s1, $t0, st_d5t
-	la	$a2, st_br_wall
-	bltz	$s1, st_d5t
-	la	$a2, st_br_cost		# "COST n": patch the digit in
-	addiu	$t0, $s1, 48
-	sb	$t0, 5($a2)
-st_d5t:
+	beqz	$t0, st_d4v
+	lw	$a2, gm_last
+st_d4v:
 	li	$a1, 48
+	li	$a3, COL_ACCENT
+	li	$t2, 16
+	jal	st_maybe
+	li	$a2, -1			# 5: baseline score, once the round is on
+	lw	$t0, gm_on
+	beqz	$t0, st_d5v
+	lw	$a2, gm_base
+st_d5v:
+	li	$a1, 57
 	li	$a3, COL_TEXT
-	jal	st_value
-st_d6:
-	lw	$a2, srch_expanded	# 6-11: numbers
+	li	$t2, 20
+	jal	st_maybe
+	lw	$a2, gm_left		# 6: walls the player can still add
 	li	$a1, 66
 	li	$t2, 24
 	jal	st_field
-	lw	$a2, srch_frcount
+	lw	$a2, gm_high		# 7: high score (this session)
 	li	$a1, 75
 	li	$t2, 28
 	jal	st_field
-	lw	$a2, srch_frmax
-	li	$a1, 84
+	lw	$a2, srch_expanded	# 8-13: the search
+	li	$a1, 93
 	li	$t2, 32
 	jal	st_field
-	lw	$a2, path_len
-	li	$a1, 93
+	lw	$a2, srch_frcount
+	li	$a1, 102
 	li	$t2, 36
 	jal	st_field
-	lw	$a2, path_cost
-	li	$a1, 102
+	lw	$a2, srch_frmax
+	li	$a1, 111
 	li	$t2, 40
+	jal	st_field
+	lw	$a2, path_len
+	li	$a1, 120
+	li	$t2, 44
+	jal	st_field
+	lw	$a2, path_cost
+	li	$a1, 129
+	li	$t2, 48
 	jal	st_field
 	lw	$t0, demo_speed
 	li	$a2, 1
 	sllv	$a2, $a2, $t0		# steps per frame
-	li	$a1, 111
-	li	$t2, 44
-	jal	st_field
-
-	jal	st_ctl_code		# 12: which controls: explore, edit or game
-	move	$s1, $v0
-	lw	$t0, 48($s0)
-	beq	$s1, $t0, st_d13
-	sw	$s1, 48($s0)
-	jal	st_layout
-st_d13:
-	lw	$a2, gm_high		# 13: high score (this session)
-	li	$a1, 129
+	li	$a1, 138
 	li	$t2, 52
 	jal	st_field
-	lw	$t0, gm_on		# 14-16: only while a round is on
-	beqz	$t0, st_d17
-	lw	$s1, gm_last		# 14: score (-1 no run yet, -2 blocked)
+
+	lw	$s1, gm_nopath		# 14: which controls: playing, or no path
 	lw	$t0, 56($s0)
 	beq	$s1, $t0, st_d15
 	sw	$s1, 56($s0)
-	la	$a2, st_dash
-	li	$a3, COL_DIM
-	li	$t0, -1
-	beq	$s1, $t0, st_d14t
-	la	$a2, st_blocked
-	li	$a3, COL_GOAL
-	li	$t0, -2
-	beq	$s1, $t0, st_d14t
-	li	$a0, ST_VX		# a number: clear the row, then draw it
-	li	$a1, 138
-	la	$a2, st_blank8
-	jal	st_text
-	li	$a0, ST_NX
-	li	$a1, 138
-	move	$a2, $s1
-	li	$a3, COL_ACCENT
-	jal	st_numat
-	j	st_d15
-st_d14t:
-	li	$a1, 138
-	jal	st_value
+	jal	st_controls
 st_d15:
-	lw	$a2, gm_base		# 15: baseline score
-	li	$a1, 147
-	li	$t2, 60
-	jal	st_field
-	lw	$a2, gm_left		# 16: walls the player can still add
-	li	$a1, 156
-	li	$t2, 64
-	jal	st_field
-st_d17:
-	li	$s1, 0			# 17: pinned run caption
+	li	$s1, 0			# 15: baseline run caption
 	lw	$t0, demo_pin_valid
-	beqz	$t0, st_d17c
+	beqz	$t0, st_d15c
 	lw	$s1, demo_pin_exp	# key: exp, steps, algo + 1 (never 0)
 	sll	$s1, $s1, 11
 	lw	$t0, demo_pin_steps	# < 1024
@@ -631,10 +533,10 @@ st_d17:
 	lw	$t0, demo_pin_algo
 	addiu	$t0, $t0, 1
 	or	$s1, $s1, $t0
-st_d17c:
-	lw	$t0, 68($s0)
+st_d15c:
+	lw	$t0, 60($s0)
 	beq	$s1, $t0, st_d_done
-	sw	$s1, 68($s0)
+	sw	$s1, 60($s0)
 	li	$a0, ST_X		# clear the caption's three rows
 	li	$a1, 381
 	la	$a2, st_blank15
@@ -647,22 +549,22 @@ st_d17c:
 	li	$a1, 399
 	la	$a2, st_blank15
 	jal	st_text
-	la	$a2, st_none		# the pinned algorithm, or NONE
+	la	$a2, st_none		# its algorithm, or "-"
 	li	$a3, COL_DIM
-	beqz	$s1, st_d17n
+	beqz	$s1, st_d15n
 	lw	$t0, demo_pin_algo
 	sll	$t0, $t0, 6
 	la	$t1, algo_table
 	addu	$t0, $t0, $t1
 	lw	$a2, D_NAME($t0)
 	li	$a3, COL_ACCENT
-st_d17n:
+st_d15n:
 	li	$a0, ST_X
 	li	$a1, 381
 	jal	st_text
 	beqz	$s1, st_d_done
-	li	$a0, ST_X		# and its numbers, so a game's baseline score
-	li	$a1, 390		# can be checked: EXPANDED + 2 * STEPS
+	li	$a0, ST_X		# and its numbers, so the baseline score can
+	li	$a1, 390		# be checked: EXPANDED + 2 * STEPS
 	la	$a2, st_l_exp
 	li	$a3, COL_DIM
 	jal	st_text
@@ -701,92 +603,93 @@ st_field:
 st_fd_same:
 	jr	$ra
 
-# st_layout(): redraw what depends on the mode: column rows 15-17 (the round's
-# labels, or a hint to play) and the controls strip (st_last[12] says which
-# set). Forces the round's numbers to redraw. Uses st_draw's s0 = st_last.
-st_layout:
+# st_maybe(a1 = y, a2 = value, a3 = color, t2 = byte offset of its st_last
+# slot): a number that may be missing: -1 draws "-", -2 draws BLOCKED (which
+# is longer, so it starts at x 460). Only touches its own characters, so
+# labels up to 10 characters long stay whole. Redraws only if it changed.
+# Uses st_draw's s0 = st_last.
+st_maybe:
+	addu	$t3, $s0, $t2
+	lw	$t4, 0($t3)
+	beq	$a2, $t4, st_my_same
+	sw	$a2, 0($t3)
+	addiu	$sp, $sp, -16
+	sw	$ra, 12($sp)
+	sw	$a1, 8($sp)
+	sw	$a2, 4($sp)
+	sw	$a3, 0($sp)
+	li	$t0, -2			# BLOCKED was there: clear its first 4 characters
+	bne	$t4, $t0, st_my_kind
+	li	$a0, ST_VX
+	la	$a2, st_blank4
+	jal	st_text
+	lw	$a2, 4($sp)
+st_my_kind:
+	li	$a0, ST_NX
+	la	$t0, st_dash
+	li	$t1, COL_DIM
+	li	$t4, -1
+	beq	$a2, $t4, st_my_text
+	li	$a0, ST_VX
+	la	$t0, st_blocked
+	li	$t1, COL_GOAL
+	li	$t4, -2
+	beq	$a2, $t4, st_my_text
+	li	$a0, ST_NX		# a number, right-aligned in 4 characters
+	lw	$a1, 8($sp)
+	lw	$a3, 0($sp)
+	jal	st_numat
+	j	st_my_done
+st_my_text:
+	lw	$a1, 8($sp)
+	move	$a2, $t0
+	move	$a3, $t1
+	jal	st_text
+st_my_done:
+	lw	$ra, 12($sp)
+	addiu	$sp, $sp, 16
+st_my_same:
+	jr	$ra
+
+# st_controls(): draw the controls strip: the playing set, or the no-path set
+# (st_last[14] says which). Uses st_draw's s0 = st_last.
+st_controls:
 	addiu	$sp, $sp, -8
 	sw	$ra, 4($sp)
 	sw	$s1, 0($sp)
-	li	$t0, ST_UNKNOWN
-	sw	$t0, 56($s0)
-	sw	$t0, 60($s0)
-	sw	$t0, 64($s0)
-	li	$a0, ST_X
-	li	$a1, 138
-	la	$a2, st_blank15
-	jal	st_text
-	li	$a0, ST_X
-	li	$a1, 147
-	la	$a2, st_blank15
-	jal	st_text
-	li	$a0, ST_X
-	li	$a1, 156
-	la	$a2, st_blank15
-	jal	st_text
-	lw	$t0, gm_on
-	bnez	$t0, st_ly_game
-	li	$a0, ST_X		# no round: a hint
-	li	$a1, 138
-	la	$a2, st_hint
-	li	$a3, COL_ACCENT
-	jal	st_text
-	j	st_ly_ctl
-st_ly_game:
-	li	$a0, ST_X
-	li	$a1, 138
-	la	$a2, st_l_score
-	li	$a3, COL_DIM
-	jal	st_text
-	li	$a0, ST_X
-	li	$a1, 147
-	la	$a2, st_l_base
-	li	$a3, COL_DIM
-	jal	st_text
-	li	$a0, ST_X
-	li	$a1, 156
-	la	$a2, st_l_left
-	li	$a3, COL_DIM
-	jal	st_text
-st_ly_ctl:
-	lw	$t0, 48($s0)		# this mode's controls, one row at a time
+	lw	$t0, 56($s0)
 	sll	$t0, $t0, 2
 	lw	$s1, st_ctl_tab($t0)
 	li	$a1, ST_CY
-st_ly_line:
+st_ct_line:
 	lw	$a2, 0($s1)
-	beqz	$a2, st_ly_done
+	beqz	$a2, st_ct_done
 	lw	$a3, 4($s1)
 	li	$a0, ST_CX
 	jal	st_text			# leaves a1 alone
 	addiu	$s1, $s1, 8
 	addiu	$a1, $a1, 9
-	j	st_ly_line
-st_ly_done:
+	j	st_ct_line
+st_ct_done:
 	lw	$s1, 0($sp)
 	lw	$ra, 4($sp)
 	addiu	$sp, $sp, 8
 	jr	$ra
 
-# st_mode_code() -> v0: 0 explore, 1 edit, 2 game round, 3 baseline run. Leaf.
-st_mode_code:
-	li	$v0, 2
+# st_round_code() -> v0: 0 playing, 1 baseline run, 2 no path to play, 3 none.
+# Leaf.
+st_round_code:
+	li	$v0, 0
 	lw	$t0, gm_on
-	bnez	$t0, st_mc_done
-	li	$v0, 3
+	bnez	$t0, st_rc_done
+	li	$v0, 1
 	lw	$t0, demo_gbase
-	bnez	$t0, st_mc_done
-	lw	$v0, in_edit		# 1 = edit, 0 = explore
-st_mc_done:
-	jr	$ra
-
-# st_ctl_code() -> v0: which controls to show: 0 explore, 1 edit, 2 game. Leaf.
-st_ctl_code:
+	bnez	$t0, st_rc_done
 	li	$v0, 2
-	lw	$t0, gm_on
-	bnez	$t0, st_cc_done
-	lw	$v0, in_edit
-st_cc_done:
+	lw	$t0, gm_nopath
+	bnez	$t0, st_rc_done
+	li	$v0, 3
+st_rc_done:
 	jr	$ra
 
 # st_status_code() -> v0: 0 ready, 1 running, 2 paused, 3 found, 4 no path. Leaf.
