@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # t_corners.asm: smoke test for draw_cell (rend_draw_cell) and rend_cell_addr.
 # It draws five cells and prints each computed top-left address with OK or

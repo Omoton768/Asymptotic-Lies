@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_dprow.asm: .eqv choices for the baseline plus the rolling-row DP
 # (dp_rolling.asm) and nothing else, to measure that change on its own.

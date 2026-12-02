@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_dialb.asm: .eqv choices for rung 2 plus Dial's buckets for Dijkstra and A*
 # and nothing else, to measure Dial on its own.

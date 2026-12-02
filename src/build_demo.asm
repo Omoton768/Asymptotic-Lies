@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # build_demo.asm: the demo's macros and .eqv choices (definitions only, so it
 # emits nothing). Every build_*.asm defines the same macro names.

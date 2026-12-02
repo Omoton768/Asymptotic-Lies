@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # measure_dialb.asm: a side rung, rung 2 plus Dial's buckets alone.
 # python3 harness/ablation.py --side runs it (see src/variants.md).

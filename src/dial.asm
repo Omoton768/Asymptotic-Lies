@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # dial.asm: Dial's bucket queue, the Dijkstra and A* frontier of the Dial
 # builds. It pops in heap.asm's order (lowest priority first, FIFO among

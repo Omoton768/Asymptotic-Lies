@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_pkbase.asm: settings for rungs 5a and 6a, the packed-cell core with
 # the baseline binary heap. Only .eqv lines, so it emits nothing. Include it

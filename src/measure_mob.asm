@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # measure_mob.asm: rung 6a, packed cells (Morton) with the binary heap
 # (see src/variants.md).

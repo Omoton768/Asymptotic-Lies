@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # stats.asm: the demo's side panel, drawn as text on the Bitmap Display. It
 # doesn't use the MMIO display window, which can stall or hang MARS.

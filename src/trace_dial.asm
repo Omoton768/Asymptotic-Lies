@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # trace_dial.asm: trace twin of measure_dial.asm. Check it with
 #   python3 harness/compare.py --trace src/trace_dial.asm

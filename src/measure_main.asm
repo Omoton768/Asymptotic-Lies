@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # measure_main.asm: data and main shared by measure.asm, trace.asm and their
 # variants, which include consts.asm and the build macros before it.

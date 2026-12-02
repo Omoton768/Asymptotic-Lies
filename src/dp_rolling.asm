@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # dp_rolling.asm: dp.asm's right/down DP with one 32-word row of costs instead
 # of the gscore table. A variant swaps it in through DP_INIT/DP_STEP and gets

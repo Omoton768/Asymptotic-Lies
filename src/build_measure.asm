@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # build_measure.asm: the measurement build's macros, all empty (the other
 # build_*.asm files say what each does). An empty macro assembles to zero

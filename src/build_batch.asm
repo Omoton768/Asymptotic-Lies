@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # build_batch.asm: build_measure.asm's empty macros, except STEP_LOOP, which
 # lets one call to the step routine run the whole search. The per-step call

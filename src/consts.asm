@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # consts.asm: shared constants. Only .eqv lines, so it emits nothing.
 # Include it first in every entry file, before the build_*.asm macros.

@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_dial.asm: .eqv choices for rung 4, rung 3 except Dijkstra and A* use Dial's
 # buckets (dial.asm). Greedy's priorities aren't monotone, so it keeps the 4-ary heap.

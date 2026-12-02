@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # mazegen.asm: routines that rewrite the maze in place. Demo build only; the
 # m key uses mg_maze. None of these routines opens the outer ring.

@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_base.asm: .eqv choices for the baseline, the same ones build_demo.asm makes.
 # A variant emits nothing; include it right after build_*.asm. Every variant must

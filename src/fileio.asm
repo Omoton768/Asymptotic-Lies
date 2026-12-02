@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # fileio.asm: maze .bin load and save, plus the CSV logs (syscalls 13-16).
 # Relative paths resolve from the folder MARS was launched from, not this file's.

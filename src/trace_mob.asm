@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # trace_mob.asm: trace twin of measure_mob.asm (see src/variants.md).
 

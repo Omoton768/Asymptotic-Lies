@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # data.asm: every array and variable the search touches (data only, no code).
 # demo.asm and measure_main.asm include it right after the maze file, which

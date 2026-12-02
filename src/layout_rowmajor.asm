@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # layout_rowmajor.asm: row-major cell layout for search_packed.asm (index =
 # r*32 + c, like terrain[]). Macros only, so it emits nothing. Include it

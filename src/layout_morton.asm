@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # layout_morton.asm: Morton (Z-order) cell layout for search_packed.asm, with the
 # same macros and register rules as layout_rowmajor.asm.

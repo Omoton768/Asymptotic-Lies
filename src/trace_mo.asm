@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # trace_mo.asm: trace twin of measure_mo.asm.
 # harness/compare.py and harness/ablation.py run it (see src/variants.md).

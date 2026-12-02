@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_h4.asm: .eqv choices for rung 3, rung 2 plus the cache-line-aligned 4-ary
 # heap (heap4.asm) for Dijkstra, A* and Greedy and the rolling-row DP (dp_rolling.asm).

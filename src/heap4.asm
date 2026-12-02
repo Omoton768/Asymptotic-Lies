@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # heap4.asm: 4-ary min-heap frontier, a drop-in for heap.asm that keeps each
 # entry's four children in one 16-byte cache line.

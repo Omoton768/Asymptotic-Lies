@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # measure.asm: the baseline measurement build (rung 0 in src/variants.md). Arrays
 # sit at the same addresses as in demo.asm, but there's no drawing, input or stats.

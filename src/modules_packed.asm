@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # modules_packed.asm: code modules for the packed-cell builds (rungs 5 and 6).
 # search_packed.asm replaces search.asm (same entry points, one word per cell).

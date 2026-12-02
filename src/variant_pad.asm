@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_pad.asm: .eqv choices for rung 2, the baseline plus one cache line
 # (16 bytes) of padding between the per-cell arrays.

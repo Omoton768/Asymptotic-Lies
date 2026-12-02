@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # build_trace.asm: the correctness build's macros (trace.asm and the
 # trace_*.asm variants). Before the summary line, the hooks print

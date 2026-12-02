@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # trace.asm: the correctness build, measure.asm with build_trace.asm. It prints each
 # expanded cell ("e <cell>") and the path ("p <cell>") for harness/compare.py to diff

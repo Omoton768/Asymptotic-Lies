@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # variant_pk.asm: settings for rungs 5 and 6, the packed-cell core with rung 4's
 # frontiers and DP. Only .eqv lines, so it emits nothing. Include it right after

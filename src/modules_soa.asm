@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # modules_soa.asm: code modules for the measure and trace builds that keep per-cell
 # state in separate arrays (gscore, parent, closed). Include it last.

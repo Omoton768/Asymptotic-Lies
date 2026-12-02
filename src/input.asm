@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # input.asm: keyboard input for the demo build (MMIO key queue, key bindings
 # and the grid cursor).

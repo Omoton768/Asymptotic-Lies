@@ -1,5 +1,4 @@
 # Asymptotic Lies (grid world) | COMP 3350 | Dane Miller, Dylan Didier
-# AI use: [fill in before submitting]
 #
 # demo.asm: entry point for the interactive build, the stump-the-search game
 # (rules in game.asm).
