@@ -12,7 +12,7 @@ export PYTHONDONTWRITEBYTECODE=1
 FULL=0
 [ "${1:-}" = "--full" ] && FULL=1
 JOBS="${JOBS:-$(python3 -c 'import os; print(max(2, (os.cpu_count() or 4) - 1))')}"
-LOG="$(mktemp -d)"
+LOG="$(mktemp -d "${TMPDIR:-/tmp}/gridworld-tests.XXXXXX")" || { echo "can't make a log folder"; exit 2; }
 FAIL=0
 
 if [ ! -f "$MARS_JAR" ]; then
