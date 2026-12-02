@@ -10,7 +10,7 @@ right/down DP sweep solve 32×32 mazes live on the Bitmap Display, all sharing o
 
 ![Greedy on PERFECT: one wall on the only route, BLOCKED](docs/gifs/blocked.gif)
 
-Repository: <!-- add the GitHub link here -->
+Repository: https://github.com/Omoton768/Asymptotic-Lies
 
 ## Setup
 
@@ -49,9 +49,13 @@ round starts at 0. If your walls block the goal, the run doesn't count. Runs are
 ## Tests
 
 ```
-python3 harness/compare.py      # every algorithm on every maze vs a Python reference, cell by cell
-python3 harness/test_game.py    # plays the game in MARS and checks every score, rule and key
+bash scripts/test_all.sh          # every build, every algorithm on the 7 mazes, a quick game run
+bash scripts/test_all.sh --full   # adds the worst-case and random stress mazes and the full game suite
 ```
+
+Every build, the baseline and each cache build, has to match a Python reference cell by cell.
+The game tests play `demo.asm` in MARS and check every score, rule and key. GitHub Actions runs
+`--full` on every push.
 
 ## Measurements
 
@@ -64,7 +68,6 @@ to `results/instructions.csv`. What they show is in [results/README.md](results/
   layout, testing, the cache builds)
 - [results/README.md](results/README.md): what we measured and what it shows
 - [src/variants.md](src/variants.md): which build is which optimization
-- `bash scripts/test_all.sh` runs every test (GitHub Actions runs it on every push)
 
 ## Credits
 
