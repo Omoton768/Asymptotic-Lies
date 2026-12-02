@@ -16,9 +16,18 @@
 	.align 2
 
 # ---- per-cell arrays, indexed by cell number ------------------------------
+# DATA_PAD (0, or 16 = one cache line in the padded variants; see
+# variant_pad.asm) offsets each array from the one before. Every array here
+# is 4096 bytes, a multiple of any power-of-two cache's size up to 4 KB, so
+# without padding terrain[i], gscore[i] and parent[i] all fall in the same
+# set of a direct-mapped cache and evict each other.
+	.space DATA_PAD
 gscore:		.space 4096	# best known cost from start; INF = not reached yet
+	.space DATA_PAD
 parent:		.space 4096	# cell we reached it from; -1 = none
+	.space DATA_PAD
 closed:		.space 1024	# one byte per cell: 0 not expanded, 1 expanded, 2 on the final path
+	.space DATA_PAD
 
 # ---- the frontier ----------------------------------------------------------
 # ONE buffer shared by the queue, stack, heap and deque. Only one algorithm

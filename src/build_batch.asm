@@ -32,3 +32,14 @@
 .macro STEP_LOOP (%lab)
 	j	%lab
 .end_macro
+
+# TRACE_UNMAP(dst, src): the packed-cell builds' trace hook (cell index in
+# the build's memory layout -> row-major cell number). Empty here.
+.macro TRACE_UNMAP (%dst, %src)
+.end_macro
+
+# GUARD_LT(reg, limit, code): the trace build stops with "GUARD FAILED code"
+# if reg >= limit (unsigned), so a packing or capacity limit can't be
+# exceeded silently. Empty here: measured builds pay nothing.
+.macro GUARD_LT (%reg, %limit, %code)
+.end_macro

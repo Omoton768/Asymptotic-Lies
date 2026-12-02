@@ -10,4 +10,6 @@
 
 	.include "consts.asm"
 	.include "build_trace.asm"
+	.include "variant_base.asm"
 	.include "measure_main.asm"
+	.include "modules_soa.asm"

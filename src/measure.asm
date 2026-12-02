@@ -20,4 +20,6 @@
 
 	.include "consts.asm"
 	.include "build_measure.asm"
+	.include "variant_base.asm"
 	.include "measure_main.asm"
+	.include "modules_soa.asm"

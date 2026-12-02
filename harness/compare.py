@@ -18,6 +18,10 @@ Options:
   --algos x,y        only these algorithms
   --cache            with --measure: also simulate data caches (see CACHES below)
   --sweep            cache-size sweep (see SWEEP below)
+  --trace ASM        correctness: run this trace build instead of src/trace.asm
+                     (e.g. src/trace_dial.asm: every optimization rung has a trace twin)
+  --build ASM        --measure / --sweep: measure this build instead of src/measure.asm
+  --mazedir DIR      use the .bin mazes in DIR instead of src/mazes (e.g. random stress mazes)
   -v                 print every case, not just failures
 
 Correctness runs src/trace.asm, which prints "e <cell>" per expansion and
@@ -61,6 +65,13 @@ SWEEP_ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy", "dp"]
 JAVA = ["java", "-Djava.awt.headless=true"]
 
 
+def maze_arg(name: str) -> str:
+    """The maze path to pass to MARS (which runs in the repo root)."""
+    path = os.path.join(MAZE_DIR, name + ".bin")
+    rel = os.path.relpath(path, ROOT)
+    return path if rel.startswith("..") else rel
+
+
 def cases_for(maze: str, terrain: list[int], algos: list[str]) -> list[tuple[str, int]]:
     """(algorithm, moves) pairs that make sense on this maze."""
     out = []
@@ -80,7 +91,8 @@ def run_mars(cmd_prefix: list[str], asm: str, args: list[str]) -> tuple[str, int
     out = p.stdout
     # MARS reports assembly/runtime errors as "Error in ..." (stdout by default);
     # our own argument errors start with "error:".
-    if p.returncode != 0 or "Error in" in out or "Error in" in p.stderr or out.startswith("error"):
+    if (p.returncode != 0 or "Error in" in out or "Error in" in p.stderr or out.startswith("error")
+            or "GUARD FAILED" in out):
         raise RuntimeError(f"{' '.join(cmd)}\n{out}\n{p.stderr}")
     lines = out.rstrip("\n").split("\n")
     count = None
@@ -204,6 +216,7 @@ def quant_guild_check(mazes, verbose) -> int:
 
 
 def main(argv: list[str]) -> int:
+    global MAZE_DIR
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--measure", action="store_true")
     ap.add_argument("--mars", default=os.environ.get("MARS_JAR", os.path.join(ROOT, "Mars4_5.jar")))
@@ -212,6 +225,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--algos")
     ap.add_argument("--cache", action="store_true")
     ap.add_argument("--sweep", action="store_true")
+    ap.add_argument("--trace", default="src/trace.asm")
+    ap.add_argument("--mazedir", default=MAZE_DIR)
+    ap.add_argument("--build", default="src/measure.asm")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
 
@@ -224,6 +240,7 @@ def main(argv: list[str]) -> int:
             return 2
         prefix = JAVA + ["-jar", a.mars]
 
+    MAZE_DIR = os.path.abspath(a.mazedir)
     names = sorted(n[:-4] for n in os.listdir(MAZE_DIR) if n.endswith(".bin"))
     if a.mazes:
         names = [n for n in names if n in a.mazes.split(",")]
@@ -232,23 +249,23 @@ def main(argv: list[str]) -> int:
 
     if a.sweep:
         cmd = build_cache_runner(a.mars, SWEEP)
-        return sweep(cmd, mazes) if cmd else 2
+        return sweep(cmd, mazes, a.build) if cmd else 2
     if a.measure:
         cache_cmd = build_cache_runner(a.mars) if a.cache else None
         if a.cache and cache_cmd is None:
             return 2
-        return measure(prefix, mazes, algos, cache_cmd)
+        return measure(prefix, mazes, algos, cache_cmd, a.build)
 
     failures = 0
     total = 0
     for name, (t, s, g) in mazes.items():
-        rel = os.path.join("src", "mazes", name + ".bin")
+        rel = maze_arg(name)
         for algo, moves in cases_for(name, t, algos):
             total += 1
             args = [algo, rel] + (["rd"] if moves else [])
             label = f"{name:9s} {algo}{' rd' if moves else ''}"
             try:
-                out, _ = run_mars(prefix, "src/trace.asm", args)
+                out, _ = run_mars(prefix, a.trace, args)
                 tr = parse_trace(out)
                 problems = diff(tr, expected(t, s, g, algo, moves))
                 gs = graph_size(t, s, g, moves)
@@ -303,7 +320,7 @@ def build_cache_runner(mars: str, caches=None) -> list[str] | None:
 def run_cache(cmd: list[str], asm: str, args: list[str]) -> tuple[str, int, list[tuple[int, int]]]:
     """Run under MarsCache -> (program output, instructions, [(accesses, hits) per cache])."""
     p = subprocess.run(cmd + [asm, "pa"] + args, cwd=ROOT, capture_output=True, text=True, timeout=600)
-    if p.returncode != 0 or "Error in" in p.stdout:
+    if p.returncode != 0 or "Error in" in p.stdout or "GUARD FAILED" in p.stdout:
         raise RuntimeError(f"{' '.join(cmd)} {asm} {args}\n{p.stdout}\n{p.stderr}")
     caches, instr, keep = [], None, []
     for line in p.stdout.split("\n"):
@@ -321,7 +338,7 @@ def cache_label(b: int, w: int, k: int) -> str:
     return f"{b * w * 4}B_{'dm' if k == 1 else f'{k}way'}"
 
 
-def measure(prefix, mazes, algos, cache_cmd=None) -> int:
+def measure(prefix, mazes, algos, cache_cmd=None, build="src/measure.asm") -> int:
     """Instructions (and, with cache_cmd, data cache hit rates) spent searching.
 
     Every number is (full run) - (base run), so loading the maze and setting up
@@ -331,7 +348,8 @@ def measure(prefix, mazes, algos, cache_cmd=None) -> int:
     on setup's leftovers. With 1000+ cells' worth of accesses that is noise.
     """
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
-    out_path = os.path.join(ROOT, "results", "instructions.csv")
+    out_path = os.path.join(ROOT, "results", "instructions.csv" if build == "src/measure.asm"
+                            else "instructions_" + os.path.basename(build)[:-4] + ".csv")
     labels = [cache_label(*c) for c in CACHES] if cache_cmd else []
     rows = []
     hdr = f"{'maze':9s} {'algorithm':12s} {'status':7s} {'expanded':>8s} {'peak':>5s} " \
@@ -341,15 +359,15 @@ def measure(prefix, mazes, algos, cache_cmd=None) -> int:
     print(hdr)
     print("-" * len(hdr))
     for name, (t, s, g) in mazes.items():
-        rel = os.path.join("src", "mazes", name + ".bin")
+        rel = maze_arg(name)
         for algo, moves in cases_for(name, t, algos):
             args = [algo, rel] + (["rd"] if moves else [])
             if cache_cmd:
-                out, total, cf = run_cache(cache_cmd, "src/measure.asm", args)
-                _, base, cb = run_cache(cache_cmd, "src/measure.asm", args + ["base"])
+                out, total, cf = run_cache(cache_cmd, build, args)
+                _, base, cb = run_cache(cache_cmd, build, args + ["base"])
             else:
-                out, total = run_mars(prefix, "src/measure.asm", args)
-                _, base = run_mars(prefix, "src/measure.asm", args + ["base"])
+                out, total = run_mars(prefix, build, args)
+                _, base = run_mars(prefix, build, args + ["base"])
             sm = parse_trace(out)["summary"]
             instr = total - base
             if cache_cmd:                     # the batched build: same search, one call
@@ -391,17 +409,17 @@ def measure(prefix, mazes, algos, cache_cmd=None) -> int:
     return 0
 
 
-def sweep(cmd, mazes) -> int:
+def sweep(cmd, mazes, build="src/measure.asm") -> int:
     """Hit rate and misses for every SWEEP cache, search only (full run - base run)."""
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
     out_path = os.path.join(ROOT, "results", "cache_sweep.csv")
     rows = []
     for name, (t, s, g) in mazes.items():
-        rel = os.path.join("src", "mazes", name + ".bin")
+        rel = maze_arg(name)
         for algo in SWEEP_ALGOS:
             args = [algo, rel]
-            out, _, cf = run_cache(cmd, "src/measure.asm", args)
-            _, _, cb = run_cache(cmd, "src/measure.asm", args + ["base"])
+            out, _, cf = run_cache(cmd, build, args)
+            _, _, cb = run_cache(cmd, build, args + ["base"])
             sm = parse_trace(out)["summary"]
             if sm["status"] != "found":
                 continue

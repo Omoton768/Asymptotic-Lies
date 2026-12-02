@@ -1,6 +1,8 @@
 """Stump the search, played by a greedy adversary: how much worse can 30 walls make each algorithm?
 
   python3 harness/stump.py              all of ALGOS on every maze -> results/stump.csv
+  python3 harness/stump.py --save-mazes [DIR]   also keep each worst-case maze as DIR/<maze>_<algo>.bin
+                                        (default src/mazes/stumped), for compare.py --mazedir DIR
   python3 harness/stump.py --verify     also re-run each final maze in MARS (src/trace.asm)
 
 Big-O is a worst-case bound; the game asks players to build worst cases. This plays the
@@ -33,8 +35,13 @@ from gen_maze import read_bin  # noqa: E402
 
 WALLS = 30
 STEP_PTS = 2
-ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy"]
-MAZES = ["empty", "open", "loops", "weighted"]
+ALGOS = ["bfs", "dfs", "dijkstra", "astar", "greedy", "01bfs"]
+MAZES = ["empty", "open", "loops", "weighted", "zero_one"]
+
+
+def applies(algo, terrain) -> bool:
+    """0-1 BFS is only correct when every cost is 0 or 1 (compare.py skips it the same way)."""
+    return algo != "01bfs" or all(v <= 1 for v in terrain)
 
 
 def work(r) -> int:
@@ -85,13 +92,21 @@ def main() -> int:
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--mazes", default=",".join(MAZES))
     ap.add_argument("--algos", default=",".join(ALGOS))
+    ap.add_argument("--save-mazes", nargs="?", const=os.path.join(ROOT, "src", "mazes", "stumped"),
+                    metavar="DIR")
     a = ap.parse_args()
     rows = []
     print(f"{'maze':9s} {'algorithm':9s} {'walls':>5s} {'expanded':>15s} {'steps':>11s} {'game score':>10s} {'x expanded':>10s}")
     for maze in a.mazes.split(","):
         terrain, start, goal = read_bin(os.path.join(ROOT, "src", "mazes", maze + ".bin"))
         for algo in a.algos.split(","):
+            if not applies(algo, terrain):
+                continue
             base, best, walls, t = stump(terrain, start, goal, algo)
+            if a.save_mazes:
+                os.makedirs(a.save_mazes, exist_ok=True)
+                with open(os.path.join(a.save_mazes, f"{maze}_{algo}.bin"), "wb") as f:
+                    f.write(struct.pack("<1026i", *t, start, goal))
             ok = verify(t, start, goal, algo, best) if a.verify else None
             ratio = best.expanded / base.expanded
             print(f"{maze:9s} {algo:9s} {len(walls):5d} {base.expanded:6d} -> {best.expanded:5d} "

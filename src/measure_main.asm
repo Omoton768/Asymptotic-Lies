@@ -234,10 +234,5 @@ m_fa_done:
 	addiu	$sp, $sp, 16
 	jr	$ra
 
-	.include "search.asm"
-	.include "queue.asm"
-	.include "stack.asm"
-	.include "heap.asm"
-	.include "deque.asm"
-	.include "dp.asm"
-	.include "fileio.asm"
+# The code modules come next, from the entry file: modules_soa.asm (the
+# baseline arrays) or modules_packed.asm (one packed word per cell).

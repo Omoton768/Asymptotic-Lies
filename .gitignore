@@ -6,3 +6,4 @@ __pycache__/
 .idea/
 harness/build/
 game_scores.csv
+*.zip

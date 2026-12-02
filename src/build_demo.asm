@@ -13,6 +13,19 @@
 # across DRAW_STATE survives there and silently breaks only the demo. Keep
 # anything you need afterwards in an $s register.
 
+# The demo always uses the baseline data layout and frontiers. These are the
+# same choices src/variant_base.asm makes for the measurement builds (see
+# src/variants.md); the experimental variants exist only in measure_*.asm.
+.eqv DATA_PAD		0		# no padding between the per-cell arrays
+.eqv FR_DIJ_INIT	heap_init	# Dijkstra and A*: binary heap
+.eqv FR_DIJ_PUSH	heap_push
+.eqv FR_DIJ_POP		heap_pop
+.eqv FR_GRD_INIT	heap_init	# Greedy: binary heap
+.eqv FR_GRD_PUSH	heap_push
+.eqv FR_GRD_POP		heap_pop
+.eqv DP_INIT		dp_init		# right/down DP: the full-table sweep
+.eqv DP_STEP		dp_step
+
 # Redraw one cell from the state arrays. %cell: register holding the cell number.
 .macro DRAW_STATE (%cell)
 	move	$a0, %cell
@@ -51,4 +64,15 @@
 # STEP_LOOP(label): only the batched measurement build (build_batch.asm) has a
 # body. Everywhere else a step returns after one expansion.
 .macro STEP_LOOP (%lab)
+.end_macro
+
+# TRACE_UNMAP(dst, src): the packed-cell builds' trace hook (cell index in
+# the build's memory layout -> row-major cell number). Empty here.
+.macro TRACE_UNMAP (%dst, %src)
+.end_macro
+
+# GUARD_LT(reg, limit, code): the trace build stops with "GUARD FAILED code"
+# if reg >= limit (unsigned), so a packing or capacity limit can't be
+# exceeded silently. Empty here: measured builds pay nothing.
+.macro GUARD_LT (%reg, %limit, %code)
 .end_macro

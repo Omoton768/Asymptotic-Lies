@@ -39,17 +39,20 @@
 
 	.data
 # One 16-word row per algorithm, columns at the D_* offsets in consts.asm.
+# FR_DIJ_*, FR_GRD_*, DP_INIT and DP_STEP are .eqv names chosen by the build
+# (build_demo.asm, or a variant_*.asm for the measurement builds), so a build
+# can swap a frontier or the DP sweep without touching this table.
 # -1 is written 0xFFFFFFFF here: MARS reads "-" right after a label as a
 # subtraction, so ".word heap_pop, -1" fails to assemble.
 algo_table:
 #	  run_init     run_step     fr_init    fr_push    fr_pop    cmask       cadd gmask       hflag always name         arg
 	.word search_init, search_step, q_init,    q_push,    q_pop,    0,          1,   0,          0,    0,     srch_n_bfs,  srch_a_bfs,  0, 0, 0, 0
 	.word search_init, search_step, stk_init,  stk_push,  stk_pop,  0,          0,   0,          0,    1,     srch_n_dfs,  srch_a_dfs,  0, 0, 0, 0
-	.word search_init, search_step, heap_init, heap_push, heap_pop, 0xFFFFFFFF, 0,   0xFFFFFFFF, 0,    0,     srch_n_dij,  srch_a_dij,  0, 0, 0, 0
-	.word search_init, search_step, heap_init, heap_push, heap_pop, 0xFFFFFFFF, 0,   0xFFFFFFFF, 2,    0,     srch_n_ast,  srch_a_ast,  0, 0, 0, 0
-	.word search_init, search_step, heap_init, heap_push, heap_pop, 0xFFFFFFFF, 0,   0,          1,    0,     srch_n_grd,  srch_a_grd,  0, 0, 0, 0
+	.word search_init, search_step, FR_DIJ_INIT, FR_DIJ_PUSH, FR_DIJ_POP, 0xFFFFFFFF, 0, 0xFFFFFFFF, 0, 0, srch_n_dij, srch_a_dij, 0, 0, 0, 0
+	.word search_init, search_step, FR_DIJ_INIT, FR_DIJ_PUSH, FR_DIJ_POP, 0xFFFFFFFF, 0, 0xFFFFFFFF, 2, 0, srch_n_ast, srch_a_ast, 0, 0, 0, 0
+	.word search_init, search_step, FR_GRD_INIT, FR_GRD_PUSH, FR_GRD_POP, 0xFFFFFFFF, 0, 0,          1, 0, srch_n_grd, srch_a_grd, 0, 0, 0, 0
 	.word search_init, search_step, dq_init,   dq_push,   dq_pop,   0xFFFFFFFF, 0,   0xFFFFFFFF, 0,    0,     srch_n_zbfs, srch_a_zbfs, 0, 0, 0, 0
-	.word dp_init,     dp_step,     0,         0,         0,        0,          0,   0,          0,    0,     srch_n_dp,   srch_a_dp,   0, 0, 0, 0
+	.word DP_INIT,     DP_STEP,     0,         0,         0,        0,          0,   0,          0,    0,     srch_n_dp,   srch_a_dp,   0, 0, 0, 0
 srch_n_bfs:	.asciiz "BFS"
 srch_n_dfs:	.asciiz "DFS"
 srch_n_dij:	.asciiz "Dijkstra"

@@ -488,3 +488,139 @@ def self_test(maze_dir: str, trials: int = 300) -> int:
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     sys.exit(self_test(os.path.join(here, "..", "src", "mazes")))
+
+
+# --------------------------------------------------------------------------
+# Checks for the optimized builds (harness/ablation.py, compare.py)
+# --------------------------------------------------------------------------
+OPTIMAL = {"bfs": "steps", "dijkstra": "cost", "astar": "cost", "01bfs": "cost", "dp": "cost"}
+
+
+def shortest(terrain: list[int], start: int, goal: int, moves: int, unit: bool) -> int | None:
+    """Fewest steps (unit=True) or cheapest cost (sum of entered cells) from start to goal, or None."""
+    import heapq
+    t = enforce_border(terrain)
+    if t[start] == WALL or t[goal] == WALL:
+        return None
+    dist = {start: 0}
+    pq = [(0, start)]
+    while pq:
+        d, c = heapq.heappop(pq)
+        if c == goal:
+            return d
+        if d > dist.get(c, INF):
+            continue
+        for o in neighbor_offsets(moves):
+            n = c + o
+            if t[n] == WALL:
+                continue
+            nd = d + (1 if unit else t[n])
+            if nd < dist.get(n, INF):
+                dist[n] = nd
+                heapq.heappush(pq, (nd, n))
+    return None
+
+
+def verify_path_optimal(terrain, start, goal, algo, moves, status, path, cost) -> list[str]:
+    """Problems with a reported result, judged only by what any correct search must satisfy.
+
+    Unlike compare.py's exact diff (same expansion order), this accepts any frontier or tie
+    order: the path must be a legal walk from start to goal through open cells using the move
+    set, its cost must be the sum of the entered cells, "no path" must mean the goal really is
+    unreachable, and the optimal algorithms (BFS: fewest steps; Dijkstra, A*, 0-1 BFS, DP:
+    cheapest) must be optimal. The DP sweep always moves right/down.
+    """
+    t = enforce_border(terrain)
+    mv = 1 if algo == "dp" else moves
+    best_cost = shortest(terrain, start, goal, mv, unit=False)
+    probs = []
+    if status == "nopath":
+        if best_cost is not None:
+            probs.append(f"reported no path, but the goal is reachable (cost {best_cost})")
+        return probs
+    if status != "found":
+        return [f"status {status!r}"]
+    if best_cost is None:
+        return ["reported a path, but the goal is unreachable"]
+    if not path or path[0] != start or path[-1] != goal:
+        return [f"path doesn't run from start {start} to goal {goal}"]
+    offs = set(neighbor_offsets(mv))
+    for a, b in zip(path, path[1:]):
+        if b - a not in offs or (abs(b - a) == 1 and (a >> 5) != (b >> 5)):
+            probs.append(f"illegal step {a} -> {b}")
+            break
+        if t[b] == WALL:
+            probs.append(f"path enters wall cell {b}")
+            break
+    real = sum(t[c] for c in path[1:])
+    if real != cost:
+        probs.append(f"reported cost {cost}, path's cells sum to {real}")
+    kind = OPTIMAL.get(algo)
+    if kind == "steps":
+        best = shortest(terrain, start, goal, mv, unit=True)
+        if len(path) - 1 != best:
+            probs.append(f"{len(path) - 1} steps, fewest possible is {best}")
+    elif kind == "cost" and real != best_cost:
+        probs.append(f"cost {real}, cheapest possible is {best_cost}")
+    return probs
+
+
+def push_stats(terrain: list[int], start: int, goal: int, algo: str, moves: int = 0) -> dict:
+    """How close a heap search comes to the optimized frontiers' limits.
+
+    Replays a heap algorithm (Dijkstra, A*, Greedy) with Python's heapq on (priority, push number),
+    which pops in exactly heap.asm's order, and reports: pushes (the 4-ary heap's 12-bit push
+    counter must stay below 4096), max_priority (its 10-bit priority field: below 1024), and for
+    Dial's buckets the smallest and largest (priority - last popped priority) of any push (must
+    stay in 0..15) and the most entries one priority ever held at once (a bucket holds 1024).
+    """
+    import heapq
+    cfg = SETTINGS[algo]
+    t = enforce_border(terrain)
+    out = dict(pushes=0, max_priority=0, min_span=0, max_span=0, max_bucket=0)
+    if cfg["frontier"] != "heap" or t[start] == WALL or t[goal] == WALL:
+        return out
+    min_w = min(v for v in t if v != WALL)
+    use_h = 1 if cfg["h"] == 1 or (cfg["h"] == 2 and min_w >= 1) else 0
+    g = [INF] * N
+    closed = [0] * N
+    live: dict[int, int] = {}
+    pq: list[tuple[int, int, int]] = []
+    seq = 0
+    last = None
+
+    def prio(cell, gv):
+        return (gv if cfg["gprio"] else 0) + (manhattan(cell, goal) if use_h else 0)
+
+    def push(cell, p):
+        nonlocal seq
+        heapq.heappush(pq, (p, seq, cell))
+        seq += 1
+        out["pushes"] += 1
+        out["max_priority"] = max(out["max_priority"], p)
+        if last is not None:
+            out["min_span"] = min(out["min_span"], p - last)
+            out["max_span"] = max(out["max_span"], p - last)
+        live[p] = live.get(p, 0) + 1
+        out["max_bucket"] = max(out["max_bucket"], live[p])
+
+    g[start] = 0
+    push(start, prio(start, 0))
+    while pq:
+        p, _, cur = heapq.heappop(pq)
+        live[p] -= 1
+        last = p
+        if closed[cur]:
+            continue
+        closed[cur] = 1
+        if cur == goal:
+            break
+        for d in neighbor_offsets(moves):
+            n = cur + d
+            if t[n] == WALL or closed[n]:
+                continue
+            ng = g[cur] + t[n]
+            if ng < g[n]:
+                g[n] = ng
+                push(n, prio(n, ng))
+    return out

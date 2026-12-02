@@ -50,3 +50,34 @@
 # body. Everywhere else a step returns after one expansion.
 .macro STEP_LOOP (%lab)
 .end_macro
+
+# TRACE_UNMAP(dst, src): cell index in the build's memory layout -> row-major
+# cell number, for the packed-cell builds (search_packed.asm). UNMAP_CELL comes
+# from the layout file (layout_rowmajor.asm or layout_morton.asm).
+.macro TRACE_UNMAP (%dst, %src)
+	UNMAP_CELL (%dst, %src)
+.end_macro
+
+# GUARD_LT(reg, limit, code): stop with "GUARD FAILED <code>" (exit code 3) if
+# reg >= limit, compared unsigned. Checks packing and capacity limits (the
+# 4-ary heap's 11-bit fields, a Dial bucket's capacity) on every traced run.
+# Uses $k1. Clobbers $v0 and $a0 only on the failure path, which exits.
+.macro GUARD_LT (%reg, %limit, %code)
+	sltiu	$k1, %reg, %limit
+	bnez	$k1, guard_ok
+	li	$v0, 11
+	li	$a0, 10
+	syscall
+	li	$a0, 71			# 'G'
+	syscall
+	li	$v0, 1
+	li	$a0, %code
+	syscall
+	li	$v0, 11
+	li	$a0, 10
+	syscall
+	li	$v0, 17			# exit with code 3
+	li	$a0, 3
+	syscall
+guard_ok:
+.end_macro
